@@ -1,0 +1,23 @@
+# 備份、Claude 傳檔用的暫存
+backup_*/
+Claude outputs/
+
+# 編譯工具：太大，而且是別人的軟體（從課程範本取得）
+MinGW/
+allegro/
+
+# 編譯出來的東西、執行紀錄
+*.o
+*.exe
+*.dll
+*.log
+
+# 自己的存檔（每個人玩出來的都不一樣）
+SourceCode/doodlebook.txt
+SourceCode/room.txt
+
+# 程式沒用到、跟 growl.wav 一模一樣的檔案
+SourceCode/assets/sound/Mischief Loop (1).wav
+
+# 編輯器設定（裡面是你電腦上的 MinGW 路徑）
+.vscode/
