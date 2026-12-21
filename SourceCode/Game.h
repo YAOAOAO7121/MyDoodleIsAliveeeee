@@ -114,6 +114,7 @@ private:
 	// 顏料：過關解鎖新的一色，關卡開頭顯示「New paint!」幾秒
 	int new_paint = 0;
 	int paint_banner = 0;
+	bool world_moving = true;   // 這一幀世界有沒有走（停格、慢動作時是 false，OC 就不更新）
 
 	void begin_run(std::shared_ptr<Doodle> hero);   // 用這隻當主角，從 start_stage 開始新的一局
 	void keep_in_book(std::shared_ptr<Doodle> d);   // 畫好的角色自動存進儲存簿

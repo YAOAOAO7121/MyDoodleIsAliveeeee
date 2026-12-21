@@ -5,6 +5,7 @@
 #include "../doodle/Sketch.h"
 #include "../effect/Burst.h"
 #include "../effect/RedPen.h"
+#include "../effect/Juice.h"
 #include "../render/Render.h"
 #include "../audio/Sfx.h"
 #include <algorithm>
@@ -83,6 +84,8 @@ void DraftWall::smash() {
 	remove();
 	Sfx::play_at(Sfx::Id::WALL_BREAK, (left + right) / 2);
 	Burst::rubble(left, top, right, bottom);
+	Juice::shake(7);
+	Juice::hitstop(3);
 }
 
 void DraftWall::tick() {
@@ -171,6 +174,7 @@ void Gate::on_signal(int g) {
 	if(g != group || opening > 0) return;
 	opening = 1;
 	Sfx::play_at(Sfx::Id::GATE_OPEN, (left + right) / 2);
+	Juice::shake(3);
 }
 
 void Gate::tick() {

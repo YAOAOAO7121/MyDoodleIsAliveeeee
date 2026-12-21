@@ -83,6 +83,10 @@ namespace {
 		{ "gate_open",     0.60f, 20, 0.0f },
 		{ "no_draw",       0.45f, 10, 0.0f },
 		{ "floor_tear",    0.85f, 30, 0.0f },
+		// 打擊感（12/21 第 14 步）
+		{ "slowmo",        0.55f, 20, 0.0f },
+		{ "pen_snap",      0.90f, 30, 0.0f },
+		{ "stamp",         0.95f, 30, 0.0f },
 	};
 	constexpr int COUNT = static_cast<int>(Sfx::Id::COUNT);
 	// 編譯時就檢查：表的長度跟 enum 不一樣（多加了一個音效卻忘了加表），直接編譯失敗，不會等到遊戲裡才出錯

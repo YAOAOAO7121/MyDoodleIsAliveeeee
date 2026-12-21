@@ -6,11 +6,14 @@
 
 // fixed settings
 namespace FontSetting {
-	const char title_font_path[]    = "./assets/font/Folktale.ttf";                 // 大標題
-	const char hand_font_path[]     = "./assets/font/Comic_handLogan-Regular.ttf";  // 一般文字
-	const char fallback_font_path[] = "./assets/font/courbd.ttf";                   // 備用：補 Comic_hand 沒有的符號
-	// Comic_hand 同樣的點數看起來比原本的字小，放大一點才看得清楚（大小 × 這個倍數）
-	constexpr float HAND_SCALE = 1.2f;
+	// 12/21 換字型：標題 Folktale → Krayola Sketch（蠟筆斜線填色）、一般文字 Comic_hand → Pencilant Script（鉛筆手寫）。
+	// Krayola Sketch 是試用版：只能個人、非營利使用（課堂作業 OK）；Pencilant 是 SIL OFL 免費字型。授權檔都在 assets/font/
+	const char title_font_path[]    = "./assets/font/KrayolaSketch-Regular.otf";   // 大標題
+	const char hand_font_path[]     = "./assets/font/PencilantScript.ttf";         // 一般文字
+	const char fallback_font_path[] = "./assets/font/courbd.ttf";                  // 備用：補手寫字型沒有的符號
+	// 手寫字型同樣的點數看起來大小不一樣，乘上這個倍數。
+	// Pencilant 1.05 倍時，一行字的寬度比原本 Comic_hand × 1.2 還窄一點 → 按鈕、選單的排版不會被撐爆
+	constexpr float HAND_SCALE = 1.05f;
 	constexpr int   HAND_MIN   = 20;     // 手寫字太小會糊成一團：最小 20 px
 }
 
@@ -43,7 +46,7 @@ FontCenter::init() {
 		                                 : Spec{ FontSetting::fallback_font_path, fs, 0 };
 		specs[courier_new[fs]] = body2 ? Spec{ FontSetting::hand_font_path, hand, fs }
 		                               : Spec{ FontSetting::fallback_font_path, fs, 0 };
-		// 大標題用了 Folktale，多載的那一份 Comic_hand 就用不到了
+		// 大標題用了標題字型，多載的那一份手寫字型就用不到了
 		if(title && body1) al_destroy_font(body1);
 	}
 }

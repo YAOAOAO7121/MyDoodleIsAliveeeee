@@ -33,9 +33,9 @@ public:
 	float sharp_factor() const { return sharp_k; }
 public:
 	// 12/14 換成使用者挑的手繪字型。成員名稱沿用舊的，這樣其他 40 幾個地方一行都不用改：
-	//   caviar_dreams：大標題（LARGE）用 Folktale（有斜線陰影的手繪粗體），其他大小用 Comic_hand
-	//   courier_new  ：說明文字、HUD，用 Comic_hand
-	// Comic_hand 沒有 % < > + | # 等符號，所以每個字型都設了 Courier 當「備用字型」：缺的字自動用它畫
+	//   caviar_dreams：大標題（LARGE）用 Krayola Sketch（蠟筆斜線填色的粗體），其他大小用 Pencilant Script
+	//   courier_new  ：說明文字、HUD，用 Pencilant Script（12/21 從 Folktale / Comic_hand 換過來）
+	// 手寫字型可能缺一些符號，所以每個字型都設了 Courier 當「備用字型」：缺的字自動用它畫
 	std::map<int, ALLEGRO_FONT*> caviar_dreams;
 	std::map<int, ALLEGRO_FONT*> courier_new;
 private:

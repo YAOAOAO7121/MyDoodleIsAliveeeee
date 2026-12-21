@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include "../effect/Juice.h"
 #include <allegro5/allegro.h>
 #include <allegro5/allegro_primitives.h>
 #include <allegro5/allegro_font.h>
@@ -317,6 +318,7 @@ void Player::update_dash(bool grounded) {
 		if(dash_charge >= DASH_CHARGE) {
 			dashing = true;
 			Sfx::play(Sfx::Id::DASH);
+			Juice::shake(2.5);
 			for(int i = 0; i < 8; ++i)   // 起步：腳下往後噴一大團灰
 				add_fx(FxKind::DUST, center_x() - side * body_w() * 0.4, bottom() - 2,
 				       -side * (1.5 + i * 0.4), -0.6 - (i % 3) * 0.4, 24, 4 + i % 3);
@@ -393,6 +395,8 @@ void Player::take_damage(int dmg) {
 	hp = std::max(0, hp - dmg);
 	invincible = INVINCIBLE_FRAMES;
 	end_dash();          // 被打到就不衝了
+	Juice::shake(6);     // 被打：畫面震、停 4 幀，玩家一定會注意到「我受傷了」
+	Juice::hitstop(4);
 	vy = -HURT_BOUNCE;   // 往上彈一下，讓玩家「感覺」到被打
 	hurt_shake = HURT_FRAMES;
 	for(int i = 0; i < 6; ++i)   // 被打到：身上噴出幾點炭粉

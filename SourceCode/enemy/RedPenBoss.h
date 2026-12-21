@@ -3,6 +3,7 @@
 
 #include "Enemy.h"
 #include <vector>
+#include <allegro5/allegro.h>
 
 /**
  * Boss：紅筆老師。一支巨大的紅筆，在畫面上方左右移動，輪流出兩招：
@@ -30,6 +31,7 @@ class RedPenBoss : public Enemy
 public:
 	// 在 left ~ right 之間左右移動（世界座標 x）
 	RedPenBoss(double left, double right);
+	~RedPenBoss() override;
 
 	void update() override;
 	void draw() override;
@@ -37,6 +39,15 @@ public:
 	void hurt_by(int dmg, Hit src) override;   // 紅筆護盾：墨水彈打 0.75 倍；暈的時候全額
 	int score_value() const override { return 3000; }
 	Sfx::Id death_sound() const override { return Sfx::Id::BOSS_DOWN; }
+
+	// ── 倒下演出（12/21 第 14 步）──────────────────────────
+	// 血歸零時先不死：慢動作 → 被鉛筆塗掉 → 「啪」斷成兩截飛出去 → 才真的死（之後 Level 蓋 100 分印章）
+	void take_damage(int dmg) override;
+	bool leaves_corpse() const override { return false; }   // 自己有演出，不要被 OperationCenter 再塗一次
+	static constexpr int DEFEAT_SNAP = 36;                   // 塗到第幾幀斷掉
+	static constexpr int DEFEAT_END  = DEFEAT_SNAP + 70;     // 第幾幀真的死（兩截都掉出畫面）
+	bool is_defeated() const { return defeat >= 0; }
+	int defeat_frame() const { return defeat; }
 
 	int get_hp() const { return hp; }
 	bool in_phase2() const;              // 血量剩一半以下
@@ -64,6 +75,10 @@ private:
 	void update_reflected(Ring &r);      // 彈回來的圈圈：追著 Boss 飛
 	void draw_body();
 	void draw_hp_bar();
+	void start_defeat();
+	void update_defeat();
+	void draw_defeat();
+	void bake_body();                    // 斷掉的那一刻：把「被塗掉的筆」畫進一張圖，之後兩截各畫一半
 	void draw_shield();
 	void start_stun();
 
@@ -79,6 +94,9 @@ private:
 	int ink_blocked = 0;                 // 被護盾擋過幾發（擋了很多發還沒暈過 → 提示玩家去彈反）
 	int stuns = 0;                       // 暈過幾次
 	int floor_timer = -1;                // 批改地板：-1 = 還沒開始，之後每幀 +1 到 FLOOR_MARK_FRAMES
+	int defeat = -1;                     // 倒下演出：-1 = 還沒倒，之後每幀 +1
+	ALLEGRO_BITMAP *baked = nullptr;     // 斷成兩截用的圖（用完就刪）
+	float bake_k = 1;                    // 圖是畫成幾倍大（全螢幕時放大才清楚）
 	std::vector<Cross> crosses;
 	std::vector<Ring> rings;
 };

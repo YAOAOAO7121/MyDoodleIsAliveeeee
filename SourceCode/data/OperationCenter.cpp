@@ -7,6 +7,7 @@
 #include "../drawn/DrawnObject.h"
 #include "../item/Item.h"
 #include "../effect/Burst.h"
+#include "../effect/Juice.h"
 #include "../audio/Sfx.h"
 #include <allegro5/allegro_primitives.h>
 
@@ -29,6 +30,7 @@ void OperationCenter::update() {
 	_update_drawn();
 	_update_player_enemy();
 	_update_items();
+	_update_corpses();
 	Burst::update();   // 碎片、PERFECT! 這些純畫面效果
 	_remove_dead();
 }
@@ -55,6 +57,7 @@ void OperationCenter::_update_terrain() {
 				if(b->is_alive() && !b->handles_terrain() && b->shape->overlap(*t->shape)) {   // 彈跳球自己處理地形
 					t->on_impact(b->get_damage() >= HEAVY_DAMAGE ? Terrain::Impact::HEAVY_SHOT : Terrain::Impact::SHOT);
 					b->kill();
+					Burst::splash(b->shape->center_x(), b->shape->center_y(), -b->get_vx(), -b->get_vy(), 4, 0.5);   // 打在牆上：往回濺一點點
 				}
 	}
 }
@@ -88,6 +91,11 @@ void OperationCenter::_update_bullet_enemy() {
 			if(!e->is_alive() || !b->can_hit(e->get_id())) continue;   // 穿透彈不會打同一隻兩次
 			if(b->shape->overlap(*e->shape)) {
 				e->hurt_by(b->get_damage(), Enemy::Hit::INK);
+				// 打中：墨水往子彈飛的方向噴一把，畫面輕輕震一下（12/21，Proposal：「打中時濺出炭粉特效」）
+				// 墨水往「打過來的方向」反濺（往前噴會被深色的敵人擋住看不到），往上一點
+				Burst::splash(b->shape->center_x(), b->shape->center_y(), -b->get_vx(), -b->get_vy() - 3, 10, 1.1);
+				Burst::spark(b->shape->center_x(), b->shape->center_y());
+				Juice::shake(1.5);
 				b->on_hit(e->get_id());          // 一般子彈：打中就消失；長槍：還能再穿過幾隻
 				if(!b->is_alive()) break;
 			}
@@ -105,6 +113,8 @@ void OperationCenter::_update_player_enemy() {
 			// BALL 衝撞：撞到的是敵人倒楣。走路的敵人被撞飛（可能直接飛進坑），撞不飛的（紙飛機、Boss）主角自己彈開
 			e->hurt_by(DASH_DAMAGE, Enemy::Hit::DASH);
 			Sfx::play_at(Sfx::Id::BALL_KICK, e->shape->center_x(), 0.8f);
+			Juice::shake(5);
+			Juice::hitstop(3);
 			if(e->is_alive() && e->can_launch()) e->launch(DASH_LAUNCH_VX * p.dash_dir(), DASH_LAUNCH_VY);
 			else if(e->is_alive())               p.dash_bump();
 			continue;   // 衝撞中撞到不會受傷
@@ -138,7 +148,7 @@ void OperationCenter::_update_items() {
 			// 浮空的炭粉罐會一直長回來：不加分，不然站在那邊一直吃就能刷分
 			if(!it->is_floating()) DC->score += ITEM_SCORE;
 			it->apply();
-			if(it->get_type() == ItemType::BOMB) bomb_flash = BOMB_FLASH_FRAMES;
+			if(it->get_type() == ItemType::BOMB) { bomb_flash = BOMB_FLASH_FRAMES; Juice::shake(10); }
 		}
 	}
 }
@@ -154,6 +164,16 @@ void OperationCenter::_remove_dead() {
 		Sfx::play_at(e->death_sound(), e->shape->center_x());   // 多型：Boss 有自己的倒下聲
 		if(std::optional<ItemType> drop = Item::roll_drop(rng))
 			DC->items.push_back(std::make_unique<Item>(*drop, e->shape->center_x(), e->shape->center_y()));
+		// 倒下演出（12/21）：在畫面裡死掉的 → 停格一下、震一下，搬去「屍體」清單被塗掉
+		const double cx = e->shape->center_x(), cy = e->shape->center_y();
+		const bool on_screen = cx > DC->camera_x - 50 && cx < DC->camera_x + DC->view_w() + 50 &&
+		                       cy > DC->camera_y - 50 && cy < DC->camera_y + DC->view_h() + 50;
+		if(on_screen) {
+			Juice::hitstop(3);
+			Juice::shake(4);
+		}
+		if(e->leaves_corpse() && on_screen)
+			corpses.push_back({ std::move(e) });   // 搬走之後 e 變成空的，下面的 erase 會把它清掉
 	}
 	// erase-remove 慣用法：走訪的過程不改清單，走完才一次刪掉
 	auto &bullets = DC->ink_bullets;
@@ -165,7 +185,7 @@ void OperationCenter::_remove_dead() {
 	auto &enemies = DC->enemies;
 	enemies.erase(
 		std::remove_if(enemies.begin(), enemies.end(),
-			[](const std::unique_ptr<Enemy> &e) { return !e->is_alive(); }),
+			[](const std::unique_ptr<Enemy> &e) { return !e || !e->is_alive(); }),   // !e：已經搬到屍體清單的
 		enemies.end());
 	
 	auto &drawn = DC->drawn;
@@ -197,6 +217,28 @@ void OperationCenter::clear_level() {
 	DC->items.clear();   // 換關、重來時，上一關掉在地上的道具不能帶過來
 	Burst::clear();
 	bomb_flash = 0;
+	corpses.clear();
+}
+
+void OperationCenter::_update_corpses() {
+	for(Corpse &c : corpses)
+		if(++c.t == CORPSE_FRAMES) {
+			// 塗完了：整塊碎成紙屑
+			const Enemy &e = *c.e;
+			Burst::rubble(e.get_x(), e.get_y(), e.get_x() + e.get_w(), e.get_y() + e.get_h());
+		}
+	corpses.erase(std::remove_if(corpses.begin(), corpses.end(),
+		[](const Corpse &c) { return c.t >= CORPSE_FRAMES; }), corpses.end());
+}
+
+void OperationCenter::_draw_corpses() {
+	// 先畫牠最後的樣子，再用鉛筆在上面來回亂塗（像寫錯字塗掉）：進度 = 已經塗了幾筆
+	for(const Corpse &c : corpses) {
+		c.e->draw();
+		// 70% 的時間塗完 9 筆，剩下停一下才碎
+		Burst::draw_scribble(c.e->get_x() - 4, c.e->get_y() - 4, c.e->get_w() + 8, c.e->get_h() + 8,
+		                     (c.t + 1.0) / (CORPSE_FRAMES * 0.7), 9, 4.5f);
+	}
 }
 
 void OperationCenter::draw() {
@@ -206,11 +248,13 @@ void OperationCenter::draw() {
 	for(auto &d : DC->drawn) {
 		d->draw_parry_hint();   // 先描淡藍色的光，再畫線條本身，線條才會在光的上面
 		d->draw();
+		d->draw_birth();        // 剛畫好：金色的光沿著筆跡跑一遍（12/21）
 	}
 	for(auto &it : DC->items)   // 道具畫在敵人前面：敵人剛死掉時道具才不會被擋住
 		it->draw();
 	for(auto &e : DC->enemies)
 		e->draw();
+	_draw_corpses();
 	for(auto &b : DC->ink_bullets)
 		b->draw();
 	Burst::draw();

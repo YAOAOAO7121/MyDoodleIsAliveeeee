@@ -12,6 +12,7 @@
 #include "../audio/Sfx.h"
 #include "../audio/Music.h"
 #include "../effect/Burst.h"
+#include "../effect/Juice.h"
 #include <algorithm>
 #include <cmath>
 #include <allegro5/allegro_primitives.h>
@@ -69,12 +70,15 @@ double RedPenBoss::floor_mark() const {
 }
 
 void RedPenBoss::hurt_by(int dmg, Hit src) {
+	if(defeat >= 0) return;   // 已經倒下演出中：再打也沒用
 	// 暈的時候被畫的東西／衝撞打到：會心一擊！傷害加倍、多暈一下（但不會超過一次暈的長度，不能無限暈）
 	if(stun > 0 && src != Hit::INK) {
 		dmg *= 2;
 		stun = std::min(STUN_FRAMES, stun + STUN_BONUS);
 		Burst::text(x + w / 2, y + h + 10, "CRITICAL x2!", 0.85f, 0.2f, 0.1f);
 		Sfx::play_at(Sfx::Id::PERFECT, x + w / 2, 0.8f);
+		Juice::shake(8);
+		Juice::hitstop(5);
 	}
 	// 暈的時候：護盾不在，全額。平常：墨水彈打 SHIELD_MULT 倍，畫的東西全額
 	const bool shielded = (stun == 0 && src == Hit::INK);
@@ -95,9 +99,12 @@ void RedPenBoss::start_stun() {
 	++stuns;
 	carry = 0;
 	Sfx::play_at(Sfx::Id::ENEMY_HIT, x + w / 2, 0.6f);
+	Juice::shake(7);     // 打暈：重重的一下
+	Juice::hitstop(5);
 }
 
 void RedPenBoss::on_bomb() {
+	if(defeat >= 0) return;
 	take_damage(BOMB_DAMAGE);
 	rings.clear();   // 炸彈順便把飛在空中的圈圈擦掉，玩家撿到才有「救命」的感覺
 }
@@ -105,6 +112,7 @@ void RedPenBoss::on_bomb() {
 void RedPenBoss::update() {
 	++frame;
 	tick_flash();
+	if(defeat >= 0) { update_defeat(); return; }   // 倒下演出中：不動、不出招
 	// 剛進入第二階段：吼一聲，音樂換成第二段。用 enraged 記住「吼過了」，不然之後每一幀都會再吼一次
 	if(in_phase2() && !enraged) {
 		enraged = true;
@@ -253,6 +261,7 @@ void RedPenBoss::update_reflected(Ring &r) {
 }
 
 void RedPenBoss::draw() {
+	if(defeat >= 0) { draw_defeat(); return; }   // 倒下演出：只畫筆，不畫叉、圈圈、護盾、血條
 	const int warn = CROSS_WARN[in_phase2()];
 	// 1. 地上的叉（畫在筆後面）
 	for(const Cross &c : crosses) {
@@ -372,4 +381,102 @@ void RedPenBoss::draw_hp_bar() {
 	if(stuns == 0 && ink_blocked >= 10)
 		Text::draw(FC->courier_new[FontSize::SMALL], al_map_rgb(150, 20, 40), bx + bw / 2, by - 56, ALLEGRO_ALIGN_CENTRE,
 		           "The red shield weakens your ink - bounce its circles back with a fresh line!");
+}
+
+// ────────────── 倒下演出（12/21 第 14 步）──────────────
+namespace {
+	constexpr float BREAK_Y = 95;   // 從筆的頂端往下多少斷開（臉的下面、筆身中段）
+}
+
+RedPenBoss::~RedPenBoss() {
+	if(baked) al_destroy_bitmap(baked);
+}
+
+void RedPenBoss::take_damage(int dmg) {
+	if(defeat >= 0) return;
+	if(hp - dmg > 0) { Enemy::take_damage(dmg); return; }   // 還沒死：照一般的扣血
+	start_defeat();   // 這一下會打死：先不死，開始演
+}
+
+void RedPenBoss::start_defeat() {
+	hp = 0;
+	defeat = 0;
+	stun = 0;
+	contact_damage = 0;      // 演出中碰到不會受傷
+	rings.clear();
+	crosses.clear();
+	const double cx = x + w / 2, cy = y + h / 2;
+	// 最後一擊：停 8 幀 → 1.7 秒的慢動作（30% 速度），鏡頭往筆拉近 14%，畫面大震
+	Juice::hitstop(8);
+	Juice::slowmo(100, 0.3);
+	Juice::punch(1.14, 140, cx, cy);
+	Juice::shake(12);
+	Burst::splash(cx, cy, 0, -1, 26, 1.8);   // 一大把墨水往上噴
+	Sfx::play_at(Sfx::Id::ENEMY_HIT, cx, 0.5f);
+	Music::stop();           // 音樂淡出：接下來安靜地看它被塗掉、斷掉、蓋章
+}
+
+void RedPenBoss::update_defeat() {
+	++defeat;
+	if(defeat < DEFEAT_SNAP) {
+		Sfx::pencil(30);     // 塗的時候：鉛筆沙沙聲（借用玩家畫線的那個聲音）
+	} else if(defeat == DEFEAT_SNAP) {
+		// 啪！斷成兩截
+		Sfx::play(Sfx::Id::PEN_SNAP);
+		Juice::shake(13);
+		Juice::hitstop(5);
+		Burst::rubble(x + 4, y + BREAK_Y - 8, x + w - 4, y + BREAK_Y + 8);
+	}
+	if(defeat >= DEFEAT_END) {
+		if(baked) { al_destroy_bitmap(baked); baked = nullptr; }   // 用完就刪（不要等到程式結束才刪）
+		die();   // 真的死了：OperationCenter 會播倒下聲、加 3000 分；Level 開始數「打贏了」的幀數、蓋印章
+	}
+}
+
+void RedPenBoss::bake_body() {
+	// 把「被塗滿的筆」畫進一張透明的圖。圖要畫成 bake_k 倍大，全螢幕放大時才不會糊
+	DataCenter *DC = DataCenter::get_instance();
+	const float pad = 30;
+	bake_k = Render::scale() * static_cast<float>(DC->zoom);
+	const int bw = static_cast<int>((w + 2 * pad) * bake_k), bh = static_cast<int>((h + 2 * pad) * bake_k);
+	baked = al_create_bitmap(bw, bh);
+	if(!baked) return;
+	ALLEGRO_BITMAP *prev = al_get_target_bitmap();
+	ALLEGRO_TRANSFORM saved, t;
+	al_copy_transform(&saved, al_get_current_transform());
+	al_set_target_bitmap(baked);
+	al_clear_to_color(al_map_rgba(0, 0, 0, 0));
+	// 世界座標的 (x - pad, y - pad) 對到圖的左上角，再放大 bake_k 倍
+	al_identity_transform(&t);
+	al_translate_transform(&t, static_cast<float>(-(x - pad)), static_cast<float>(-(y - pad)));
+	al_scale_transform(&t, bake_k, bake_k);
+	al_use_transform(&t);
+	draw_body();
+	Burst::draw_scribble(x - 6, y - 6, w + 12, h * 0.75, 1.0, 14, 6);
+	al_set_target_bitmap(prev);
+	al_use_transform(&saved);
+}
+
+void RedPenBoss::draw_defeat() {
+	if(defeat < DEFEAT_SNAP) {
+		// 1. 被塗掉：先畫筆，上面用鉛筆來回塗，越塗越滿（只塗筆身，筆尖留著）
+		draw_body();
+		Burst::draw_scribble(x - 6, y - 6, w + 12, h * 0.75, static_cast<double>(defeat) / (DEFEAT_SNAP - 4), 14, 6);
+		return;
+	}
+	// 2. 斷成兩截：上半截往左上彈、下半截往右上彈，各自轉著掉下去
+	if(!baked) bake_body();
+	if(!baked) return;
+	const float pad = 30, k = bake_k;
+	const float bw = al_get_bitmap_width(baked), bh = al_get_bitmap_height(baked);
+	const float split = (pad + BREAK_Y) * k;                        // 斷開的地方在圖裡的高度
+	const float px = static_cast<float>(x + w / 2), py = static_cast<float>(y + BREAK_Y);   // 斷點（世界座標）
+	const float dt = static_cast<float>(defeat - DEFEAT_SNAP);
+	const ALLEGRO_COLOR white = al_map_rgba_f(1, 1, 1, 1);
+	// 上半截：以「斷口中間」當旋轉中心（在圖裡是底邊中點）
+	al_draw_tinted_scaled_rotated_bitmap_region(baked, 0, 0, bw, split, white, bw / 2, split,
+		px - 2.2f * dt, py - 5.0f * dt + 0.32f * dt * dt, 1 / k, 1 / k, -0.045f * dt, 0);
+	// 下半截：旋轉中心在圖裡是頂邊中點
+	al_draw_tinted_scaled_rotated_bitmap_region(baked, 0, split, bw, bh - split, white, bw / 2, 0,
+		px + 2.6f * dt, py - 2.5f * dt + 0.32f * dt * dt, 1 / k, 1 / k, 0.06f * dt, 0);
 }

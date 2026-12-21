@@ -17,7 +17,9 @@ public:
 
 	virtual void update() = 0;          // 每種敵人自己的行為（多型）
 
-	void take_damage(int dmg);          // 扣血、受傷閃爍；血量歸零就標記死亡
+	// 扣血、受傷閃爍；血量歸零就標記死亡。
+	// 12/21 改成 virtual：Boss 要覆寫成「血歸零先不死，播完倒下演出才死」
+	virtual void take_damage(int dmg);
 	// 撞到玩家畫的牆：預設不理會（例如會飛的敵人），會走路的敵人再覆寫
 	virtual void hit_wall(double wall_left, double wall_right) { (void)wall_left; (void)wall_right; }	
 	// 被橡皮擦炸彈波及：小怪直接被擦掉（扣掉剩下的全部血量）。
@@ -45,7 +47,17 @@ public:
 	void launch(double vx, double vy);  // 彈起來：設定速度、進入空中狀態
 	bool is_airborne() const { return airborne; }
 
+	// ── 倒下的演出（12/21）──────────────────────────
+	// 小怪死掉後不是馬上消失：先被鉛筆亂塗幾筆、再碎成紙屑（OperationCenter 負責）。
+	// Boss 有自己的倒下演出（斷成兩截），覆寫成 false
+	virtual bool leaves_corpse() const { return true; }
+	double get_x() const { return x; }
+	double get_y() const { return y; }
+	double get_w() const { return w; }
+	double get_h() const { return h; }
+
 protected:
+	void die() { alive = false; }       // 子類別自己決定「現在才真的死」（Boss 演完倒下動畫）
 	void sync_hitbox();                 // 把碰撞框移到目前位置（子類別移動後呼叫）
 	// 走路的敵人移動前先問：往 dir 方向走到 nx，前腳底下有地可踩、前面沒有實心地形擋住嗎？
 	bool can_step_to(double nx, int dir) const;

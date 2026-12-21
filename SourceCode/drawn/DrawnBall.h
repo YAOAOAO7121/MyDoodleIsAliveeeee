@@ -23,6 +23,7 @@ public:
 
 	enum class Kind { MARBLE, NORMAL, BOWLING };
 	void hit_terrain_side();               // 12/21：水平方向撞到地形（反彈／撞碎草稿牆／按開關）
+	Point birth_offset() const override { return Point(dx, dy); }   // 剛畫好的光要跟著滾動的球走
 	static Kind kind_for(double radius);   // 半徑 → 種類（門檻在 DrawnBall.cpp）
 	Kind get_kind() const { return kind; }
 private:

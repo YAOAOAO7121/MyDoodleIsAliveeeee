@@ -21,3 +21,5 @@ SourceCode/assets/sound/Mischief Loop (1).wav
 
 # 編輯器設定（裡面是你電腦上的 MinGW 路徑）
 .vscode/
+# 交作業用的壓縮檔（太大，不放 GitHub）
+*.zip

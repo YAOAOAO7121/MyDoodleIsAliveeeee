@@ -35,6 +35,8 @@ namespace Sfx {
 		BALL_KICK, BED_BOING,   // v2（12/15 晚上）：家具
 		// 特殊地形與衝撞（12/21 第 13 步）
 		DASH, WALL_TINK, WALL_CRACK, WALL_BREAK, SWITCH_HIT, GATE_OPEN, NO_DRAW, FLOOR_TEAR,
+		// 打擊感（12/21 第 14 步）：彈反慢動作、Boss 斷成兩截、蓋 100 分印章
+		SLOWMO, PEN_SNAP, STAMP,
 		COUNT   // 放最後：它的值剛好等於上面有幾個，拿來開陣列
 	};
 

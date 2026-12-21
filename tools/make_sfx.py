@@ -473,6 +473,25 @@ def floor_tear():     # Boss 劃掉地板：很長的撕紙聲，越撕越快
     return at(1.1, (0, rip), (0.55, drop))
 
 
+# ───────────── 打擊感（12/21 第 14 步）─────────────
+def slowmo():         # 完美彈反的慢動作：往下沉的「咻——」＋ 很低的轟
+    d = 0.7
+    whoosh = sweep_bp(noise(d), 3000, 350, q=2.2) * env(N(d), 0.02, curve=1.6)
+    sub = osc(sweep(160, 55, d), 'sine') * env(N(d), 0.05, curve=2) * 0.7
+    return mix(whoosh, sub)
+
+def pen_snap():       # 紅筆斷成兩截：很脆的「喀啦」＋ 木頭碎掉 ＋ 低頻
+    crack = hp(noise(0.03), 2500) * env(N(.03), 0.0002, curve=5) * 1.6
+    wood = bp(noise(0.25), 400, 2200) * env(N(.25), 0.001, curve=5)
+    body = osc(sweep(220, 60, 0.35), 'tri') * env(N(.35), 0.001, curve=4)
+    return at(0.6, (0, mix(crack, body)), (0.01, wood), (0.06, crumple(0.4, 120, 900, 7000) * 0.7))
+
+def stamp():          # 蓋 100 分印章：沉沉的「碰！」＋ 紙震一下
+    thump = osc(sweep(120, 45, 0.3), 'sine') * env(N(.3), 0.001, curve=4) * 1.3
+    slap = lp(noise(0.06), 1800) * env(N(.06), 0.0005, curve=5)
+    return at(0.6, (0, mix(thump, slap)), (0.05, crumple(0.25, 40, 1200, 5000) * 0.4))
+
+
 # 檔名 → 函式（檔名要跟 audio/Sfx.cpp 裡的表一致）
 SOUNDS = {
     'shoot_normal': shoot_normal, 'shoot_lance': shoot_lance, 'shoot_spread': shoot_spread,
@@ -495,6 +514,7 @@ SOUNDS = {
     'ball_kick': ball_kick, 'bed_boing': bed_boing,
     'dash': dash, 'wall_tink': wall_tink, 'wall_crack': wall_crack, 'wall_break': wall_break,
     'switch_hit': switch_hit, 'gate_open': gate_open, 'no_draw': no_draw, 'floor_tear': floor_tear,
+    'slowmo': slowmo, 'pen_snap': pen_snap, 'stamp': stamp,
 }
 
 def save(path, x, peak=0.85, fade=True):

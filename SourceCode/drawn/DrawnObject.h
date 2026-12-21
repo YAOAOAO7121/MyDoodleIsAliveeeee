@@ -38,6 +38,11 @@ public:
 	bool is_fresh() const { return age <= PARRY_FRAMES; }
 	Block take_hit(double hit_x, double hit_y);   // 被攻擊打到：回傳彈反還是碎掉（碎掉會自己噴碎片、標記死亡）
 	void draw_parry_hint() const;            // 彈反時間內：在線條外面描一圈淡藍色，讓玩家看得出「現在擋得到」
+	// 剛畫好的那一下（12/21）：一團金色的光沿著筆跡跑一遍，像墨水「活過來」。BIRTH_FRAMES 幀跑完
+	static constexpr int BIRTH_FRAMES = 16;
+	void draw_birth() const;
+	// 畫的東西現在跟「畫下去的位置」差多少（會滾的球覆寫：光要跟著球走）
+	virtual Point birth_offset() const { return Point(0, 0); }
 	// 找一個跟 area 重疊、能擋攻擊的畫出物件（沒有就回傳 nullptr）。敵人那邊只要呼叫這個，不用自己走訪清單
 	static DrawnObject *blocker(const Shape &area);
 	// 辨識文字要不要換掉（例如球依大小變成 MARBLE / BOWLING）；nullptr = 用原本的

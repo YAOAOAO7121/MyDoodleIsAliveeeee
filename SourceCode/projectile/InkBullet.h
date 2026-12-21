@@ -32,6 +32,8 @@ public:
 	bool is_alive() const { return alive; }
 	void kill() { alive = false; }
 	int get_damage() const { return damage; }
+	double get_vx() const { return vx; }   // 打中時墨水往哪個方向噴（12/21）
+	double get_vy() const { return vy; }
 	ShotKind get_kind() const { return kind; }
 
 	// 穿透用：同一顆子彈不能打同一隻敵人兩次（用敵人的編號記，不記指標：敵人死掉被刪掉後，指標就不能用了）

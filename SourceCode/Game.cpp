@@ -13,6 +13,7 @@
 #include "devtools/Debug.h"
 #include "render/Render.h"
 #include "doodle/ShapeClassifier.h"
+#include "effect/Juice.h"
 
 #include <allegro5/allegro_primitives.h>
 #include <allegro5/allegro_font.h>
@@ -205,6 +206,7 @@ Game::game_update() {
 	OperationCenter *OC = OperationCenter::get_instance();
 	SoundCenter *SC = SoundCenter::get_instance();
 	++DC->tick;
+	world_moving = true;   // 預設世界照常走；只有 LEVEL 狀態會依停格／慢動作改成 false
 	// 邊緣偵測的小工具：這一幀「剛按下」key
 	auto pressed = [DC](int key) { return DC->key_state[key] && !DC->prev_key_state[key]; };
 	if(pressed(ALLEGRO_KEY_F1)) Debug::toggle();   // Debug 模式：任何畫面都可以開關
@@ -289,8 +291,13 @@ Game::game_update() {
 			}
 			break;
 		} case STATE::LEVEL: {
-			DC->player->update();
-			level.update();   // 鏡頭 + 紅筆批改
+			// 停格／慢動作（12/21）：這一幀世界要不要走一步。不走的話主角、鏡頭、敵人、子彈都停住；
+			// 但畫線照常（慢動作中還能畫，像「子彈時間」），下面的暫停、過關判斷也照常
+			world_moving = Juice::world_step();
+			if(world_moving) {
+				DC->player->update();
+				level.update();   // 鏡頭 + 紅筆批改
+			}
 			field_drawer.update();
 			++DC->level_frames;
 			++DC->total_frames;
@@ -504,12 +511,13 @@ Game::game_update() {
 	// 音效、音樂：不管什麼狀態每幀都要走（暫停中也要讓畫線的沙沙聲淡掉）
 	Sfx::update();
 	Music::update();
+	Juice::update();   // 震動變弱、拉近彈回：用真實時間，停格中也照樣走
 	// If the game is not paused, we should progress update.
 	if(state != STATE::PAUSE) {
 		SC->update();
 		// 只有「正在玩」的狀態，世界才會動；選單、翻頁、結算、換裝中，敵人和子彈都停住
 		const bool playing = (state == STATE::LEVEL);
-		if(playing) {
+		if(playing && world_moving) {
 			OC->update();
 		}
 	}
@@ -547,6 +555,7 @@ Game::game_draw() {
 		al_identity_transform(&camera);
 		al_translate_transform(&camera, -DC->camera_x, -DC->camera_y);
 		al_scale_transform(&camera, DC->zoom, DC->zoom);   // 再縮放（12/16）：先平移再縮，縮放的中心才是畫面左上角
+		Juice::apply(camera);  // 打擊感（12/21）：拉近、震動，只改「怎麼看」
 		Render::use(camera);   // 鏡頭平移 × 鏡頭縮放 × 基礎縮放
 
 		level.draw_background();
@@ -568,6 +577,7 @@ Game::game_draw() {
 			draw_score();
 		}
 		level.draw_title();
+		level.draw_victory();   // Boss 打倒後蓋上「100 分」的印章（12/21）
 		Debug::draw_screen();
 	}
 
@@ -763,6 +773,7 @@ Game::start_level() {
 	DataCenter *DC = DataCenter::get_instance();
 	OperationCenter *OC = OperationCenter::get_instance();
 	OC->clear_level();
+	Juice::reset();   // 上一關還在震、還在慢動作的話，不要帶進新的一關
 	// 每次開始（包括 GAME_OVER 按 R 重來）都重新讀一次關卡檔：
 	// 改完 stageN.txt 存檔，在遊戲裡死掉按 R，就能直接看到新的關卡，不用重開遊戲
 	level.load(current_level);
@@ -947,6 +958,8 @@ Game::draw_result(const char *title, bool victory) {
 	const float cx = DC->window_width / 2.0f;
 	const ALLEGRO_COLOR white = al_map_rgb(255, 255, 255);
 	al_draw_filled_rectangle(0, 0, DC->window_width, DC->window_height, al_map_rgba(0, 0, 0, 150));
+	// 文字後面再墊一塊更暗的板子：關卡裡的提示文字（例如 Boss 房正中間那兩行）才不會跟結算的字疊在一起
+	al_draw_filled_rounded_rectangle(cx - 270, 95, cx + 270, 490, 18, 18, al_map_rgba(0, 0, 0, 200));
 	Sketch::text(FC->caviar_dreams[FontSize::LARGE], white, cx, 130, ALLEGRO_ALIGN_CENTRE, title);
 	char buf[96];
 	std::snprintf(buf, sizeof(buf), "Score: %d", DC->score);

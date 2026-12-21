@@ -225,8 +225,12 @@ void Wardrobe::draw(const Roster &roster, const Doodle *wearing) const {
 		Text::draw(FC->courier_new[FontSize::SMALL], pencil(), cx, y + 126, ALLEGRO_ALIGN_CENTRE, hp);
 
 		// 小標籤：正在穿的、主角
-		if(&d == wearing)
-			Text::draw(FC->courier_new[FontSize::SMALL], al_map_rgb(40, 130, 90), x + 6, y + 6, 0, "NOW");
+		// 正在穿的：左上角一個綠色的勾（12/21：原本寫 NOW，換成比較寬的手寫字型後會跟 MAIN 撞在一起）
+		if(&d == wearing) {
+			const ALLEGRO_COLOR green = al_map_rgb(40, 140, 90);
+			al_draw_line(x + 9, y + 18, x + 15, y + 25, green, 3.5f);
+			al_draw_line(x + 15, y + 25, x + 27, y + 9, green, 3.5f);
+		}
 		if(i == 0) {
 			const ALLEGRO_COLOR c = (locked && (locked_flash / 5) % 2 == 1) ? RedPen::color() : pencil();
 			Text::draw(FC->courier_new[FontSize::SMALL], c, x + CARD_W - 6, y + 6, ALLEGRO_ALIGN_RIGHT,

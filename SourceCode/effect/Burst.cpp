@@ -24,9 +24,23 @@ namespace {
 	// 飄字：存一份 std::string（不存 const char*：呼叫的人傳進來的字串可能是暫時的）
 	struct Word { double x, y; std::string msg; float r, g, b; int life = PERFECT_LIFE; };
 
+	// 墨水滴（12/21）：子彈打中的時候噴出來，有重力，會在空中拉出一小段殘影
+	struct Drop { double x, y, vx, vy, r; int life; };
+	constexpr int DROP_LIFE = 24;
+	// 打中的那一下：一個白色的放射狀小星星（外面描黑邊，在深色的敵人身上也看得到），只亮 7 幀
+	struct Spark { double x, y; int life; };
+	constexpr int SPARK_LIFE = 7;
+
 	std::vector<Piece> pieces;
 	std::vector<Pop> pops;
 	std::vector<Word> words;
+	std::vector<Drop> drops;
+	std::vector<Spark> sparks;
+	unsigned drop_seed = 7;
+	double drop_rand() {   // 0～1 的小亂數（特效用，不影響遊戲規則）
+		drop_seed = drop_seed * 1103515245u + 12345u;
+		return ((drop_seed >> 8) & 0xFFFF) / 65535.0;
+	}
 	unsigned salt = 0;           // 每次碎掉的噴法都不一樣
 }
 
@@ -59,6 +73,34 @@ void Burst::perfect(double x, double y) {
 	pops.push_back({ x, y });
 }
 
+void Burst::splash(double x, double y, double dir_x, double dir_y, int n, double power) {
+	// 主要往「子彈飛的方向」噴（打穿過去的感覺），再加上往四面八方的散射，越小的滴飛越快
+	const double len = std::hypot(dir_x, dir_y);
+	const double ux = len > 0 ? dir_x / len : 0, uy = len > 0 ? dir_y / len : 0;
+	for(int i = 0; i < n; ++i) {
+		const double a = drop_rand() * 6.2832, spread = 1.2 + drop_rand() * 2.6;   // 往四周散開一點，不要擠成一坨
+		const double r = 2.2 + drop_rand() * 3.0;
+		const double speed = power * (2.5 + drop_rand() * 4.0) * (4.5 / (r + 1.5));
+		drops.push_back({ x, y, ux * speed + std::cos(a) * spread * power, uy * speed + std::sin(a) * spread * power - 1.0, r,
+		                  DROP_LIFE - static_cast<int>(drop_rand() * 8) });
+	}
+}
+
+void Burst::spark(double x, double y) {
+	sparks.push_back({ x, y, SPARK_LIFE });
+}
+
+void Burst::draw_scribble(double l, double t, double w, double h, double progress, int strokes, float thickness) {
+	const double done = strokes * std::max(0.0, std::min(1.0, progress));
+	for(int i = 0; i < strokes && i < done; ++i) {
+		// 第 i 筆：斜斜地從一邊劃到另一邊，下一筆反過來 → 連起來是鋸齒，跟人塗掉字的手勢一樣
+		const double y0 = t + h * i / strokes, y1 = t + h * (i + 1.4) / strokes;
+		const double k = std::min(1.0, done - i);   // 最後一筆只畫到一半
+		const double xa = (i % 2) ? l + w : l, xb = (i % 2) ? l : l + w;
+		al_draw_line(xa, y0, xa + (xb - xa) * k, y0 + (y1 - y0) * k, al_map_rgb(55, 55, 55), thickness);
+	}
+}
+
 void Burst::text(double x, double y, const std::string &msg, float r, float g, float b) {
 	words.push_back({ x, y, msg, r, g, b });
 }
@@ -89,12 +131,41 @@ void Burst::update() {
 	}
 	for(Pop &p : pops) --p.life;
 	for(Word &w : words) --w.life;
+	for(Drop &d : drops) {
+		d.vy += GRAVITY * 0.8;
+		d.vx *= 0.96;
+		d.x += d.vx;
+		d.y += d.vy;
+		--d.life;
+	}
+	drops.erase(std::remove_if(drops.begin(), drops.end(), [](const Drop &d) { return d.life <= 0; }), drops.end());
+	for(Spark &s : sparks) --s.life;
+	sparks.erase(std::remove_if(sparks.begin(), sparks.end(), [](const Spark &s) { return s.life <= 0; }), sparks.end());
 	pieces.erase(std::remove_if(pieces.begin(), pieces.end(), [](const Piece &p) { return p.life <= 0; }), pieces.end());
 	pops.erase(std::remove_if(pops.begin(), pops.end(), [](const Pop &p) { return p.life <= 0; }), pops.end());
 	words.erase(std::remove_if(words.begin(), words.end(), [](const Word &w) { return w.life <= 0; }), words.end());
 }
 
 void Burst::draw() {
+	// 墨水滴：一顆實心的點 + 往回拉一小段殘影（速度越快拉越長），最後 10 幀變淡
+	for(const Drop &d : drops) {
+		const float a = std::min(1.0f, d.life / 10.0f);
+		const ALLEGRO_COLOR ink = al_map_rgba_f(0.13f * a, 0.13f * a, 0.15f * a, a);
+		al_draw_line(d.x, d.y, d.x - d.vx * 1.6, d.y - d.vy * 1.6, ink, static_cast<float>(d.r * 1.3));
+		al_draw_filled_circle(d.x, d.y, static_cast<float>(d.r), ink);
+	}
+	// 打中的星星：8 條放射線，一開始最大，很快縮掉
+	for(const Spark &s : sparks) {
+		const float k = static_cast<float>(s.life) / SPARK_LIFE;
+		const float r0 = 6, r1 = 10 + 16 * k;
+		for(int i = 0; i < 8; ++i) {
+			const float a = i * 0.785f + 0.2f, len = (i % 2) ? r1 * 0.6f : r1;
+			const float x0 = s.x + std::cos(a) * r0, y0 = s.y + std::sin(a) * r0;
+			const float x1 = s.x + std::cos(a) * len, y1 = s.y + std::sin(a) * len;
+			al_draw_line(x0, y0, x1, y1, al_map_rgb(30, 30, 30), 5.5f);
+			al_draw_line(x0, y0, x1, y1, al_map_rgb(255, 250, 225), 2.5f);
+		}
+	}
 	// 碎片：最後 15 幀淡出（預乘 alpha：RGB 也要乘 a）
 	for(const Piece &p : pieces) {
 		const float a = std::min(1.0f, p.life / 15.0f);
@@ -130,8 +201,10 @@ void Burst::clear() {
 	pieces.clear();
 	pops.clear();
 	words.clear();
+	drops.clear();
+	sparks.clear();
 }
 
 int Burst::count() {
-	return static_cast<int>(pieces.size() + pops.size() + words.size());
+	return static_cast<int>(pieces.size() + pops.size() + words.size() + drops.size() + sparks.size());
 }

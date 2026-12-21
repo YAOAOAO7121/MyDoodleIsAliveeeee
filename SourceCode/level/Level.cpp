@@ -13,6 +13,7 @@
 #include "../terrain/Special.h"
 #include "../item/Item.h"
 #include "../effect/Burst.h"
+#include "../effect/Juice.h"
 #include "../audio/Sfx.h"
 #include "../effect/RedPen.h"
 #include <algorithm>
@@ -86,7 +87,8 @@ namespace {
 	}
 
 	// 換裝站：一塊躺在地上的粉紅色大橡皮擦
-	constexpr int BOSS_OUTRO = 90;          // Boss 倒下後等幾幀才翻頁
+	constexpr int BOSS_OUTRO = 150;         // Boss 倒下後等幾幀才翻頁（12/21：90 → 150，多留時間看蓋章）
+	constexpr int STAMP_SLAM = 7;           // 印章從大到小「砸」下來要幾幀
 
 	constexpr double STATION_HALF_W = 55;   // 半寬
 	constexpr double STATION_H      = 30;   // 高
@@ -382,6 +384,8 @@ void Level::erase_floor() {
 			map[r][c] = '~';
 		}
 	Sfx::play(Sfx::Id::FLOOR_TEAR);
+	Juice::shake(13);
+	Juice::hitstop(5);
 }
 
 void Level::use_station() {
@@ -517,13 +521,17 @@ void Level::update() {
 	if(boss_fight) {
 		bool any_alive = false;
 		for(auto &e : DC->enemies) any_alive = any_alive || e->is_alive();
-		if(!any_alive) ++boss_down;
+		if(!any_alive && ++boss_down == STAMP_SLAM) {
+			// 印章砸到紙上的那一刻：「碰」一聲、畫面震
+			Sfx::play(Sfx::Id::STAMP);
+			Juice::shake(10);
+		}
 		// 批改地板（12/21）：問 Boss 改到哪了，改完就真的把 % 地板拿掉。
 		// static_cast 是安全的：這個編號是 start() 裡 new RedPenBoss 時記下來的，一定是 RedPenBoss
 		if(!floor_erased) {
 			floor_mark = -1;
 			for(auto &e : DC->enemies)
-				if(e->get_id() == boss_id && e->is_alive())
+				if(e->get_id() == boss_id && e->is_alive() && !static_cast<const RedPenBoss &>(*e).is_defeated())
 					floor_mark = static_cast<const RedPenBoss &>(*e).floor_mark();
 			if(floor_mark >= 1) erase_floor();
 		}
@@ -650,6 +658,42 @@ void Level::draw_map() {
 	draw_floor_marks();
 	draw_stations();
 	draw_hints();
+}
+
+void Level::draw_victory() {
+	// Boss 打倒後：畫面中間蓋一個紅色的「100」印章（螢幕座標，Game 在 Render::screen() 之後呼叫）
+	if(!boss_fight || boss_down <= 0) return;
+	DataCenter *DC = DataCenter::get_instance();
+	FontCenter *FC = FontCenter::get_instance();
+	// 砸下來：前 STAMP_SLAM 幀從 2.4 倍縮到 1 倍、從透明變清楚；之後停在 1 倍
+	const float s = std::min(1.0f, static_cast<float>(boss_down) / STAMP_SLAM);
+	const float scale = 2.4f - 1.4f * s * s;
+	const float a = std::min(1.0f, 0.25f + s);
+	ALLEGRO_TRANSFORM saved, t;
+	al_copy_transform(&saved, al_get_current_transform());
+	// 在「以印章中心為原點」的小座標系裡畫：先放大、轉 -12 度、再移到畫面中間，最後接上原本的螢幕變換
+	al_identity_transform(&t);
+	al_scale_transform(&t, scale, scale);
+	al_rotate_transform(&t, -0.21f);
+	al_translate_transform(&t, static_cast<float>(DC->window_width / 2.0), static_cast<float>(DC->window_height * 0.4));
+	al_compose_transform(&t, &saved);
+	al_use_transform(&t);
+	const ALLEGRO_COLOR red = al_map_rgba_f(0.78f * a, 0.1f * a, 0.13f * a, a * 0.92f);   // 預乘 alpha
+	// 先墊一張紙色的圓（蓋住後面的提示文字），再畫外面兩圈 + 中間的 100
+	al_draw_filled_circle(0, 0, 112, al_map_rgba_f(0.98f * a * 0.9f, 0.97f * a * 0.9f, 0.94f * a * 0.9f, a * 0.9f));
+	al_draw_circle(0, 0, 112, red, 8);
+	al_draw_circle(0, 0, 97, red, 3);
+	al_draw_line(-70, -30, -58, -46, red, 11);   // 1 的小勾
+	al_draw_line(-58, -46, -58, 46, red, 13);    // 1
+	al_draw_ellipse(-8, 0, 24, 44, red, 12);     // 0
+	al_draw_ellipse(50, 0, 24, 44, red, 12);     // 0
+	Text::draw(FC->courier_new[FontSize::SMALL], red, 0, 54, ALLEGRO_ALIGN_CENTRE, "EXCELLENT!");
+	// 蓋章的墨水不會蓋得很均勻：撒幾個紙色的小點當「沒沾到墨水」的地方
+	for(int i = 0; i < 26; ++i) {
+		const float ang = i * 2.4f, rad = 30 + (i * 37) % 80;
+		al_draw_filled_circle(std::cos(ang) * rad, std::sin(ang) * rad, 2.0f + (i % 3), al_map_rgba_f(0.98f * a, 0.97f * a, 0.94f * a, a));
+	}
+	al_use_transform(&saved);
 }
 
 void Level::draw_floor_marks() {

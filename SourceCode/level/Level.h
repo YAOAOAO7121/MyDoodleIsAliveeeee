@@ -37,7 +37,8 @@ public:
 	void draw_station_prompt();// 站在換裝站上時，主角頭上的「Press E to redraw」（要畫在主角之後）
 	bool at_station() const { return touching >= 0; }   // 主角現在站在換裝站上嗎
 	void use_station();        // 在換裝站換了身體：只能用一次的站（Boss 房）次數 -1
-	void draw_title();         // 右上角的關卡名稱（螢幕座標）
+	void draw_title();
+	void draw_victory();       // Boss 打倒後的「100」印章（螢幕座標，12/21）         // 右上角的關卡名稱（螢幕座標）
 	int  get_number() const { return number; }
 	bool is_boss_fight() const { return boss_fight; }   // Boss 房嗎（選背景音樂用）
 
