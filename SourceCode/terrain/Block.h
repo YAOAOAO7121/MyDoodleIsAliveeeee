@@ -17,8 +17,12 @@ public:
 	void on_player(Player &p) override;
 	bool is_solid() const override { return true; }
 	void draw() override;
+	// Boss 房的 % 地板（12/21）：外表、碰撞跟一般方塊一模一樣，只是第二階段會被紅筆劃掉
+	void make_erasable() { can_erase = true; }
+	bool erasable() const override { return can_erase; }
 private:
 	Style style;
+	bool can_erase = false;
 };
 
 #endif

@@ -10,6 +10,10 @@
 #include "../enemy/RedPenBoss.h"
 #include "../terrain/Block.h"
 #include "../terrain/Ledge.h"
+#include "../terrain/Special.h"
+#include "../item/Item.h"
+#include "../effect/Burst.h"
+#include "../audio/Sfx.h"
 #include "../effect/RedPen.h"
 #include <algorithm>
 #include <cctype>
@@ -30,6 +34,7 @@ namespace {
 	constexpr double HATCH_GAP     = 14;    // 方塊斜線的間距（跟地面方塊一樣，接起來才對得齊）
 
 	constexpr double CAMERA_FOLLOW = 0.12;  // 鏡頭每幀追上「目標位置」的比例（越大越緊）
+	constexpr double LEVEL_ZOOM    = 0.8;   // 一般關卡的鏡頭縮放（12/16）：看得到約 20 × 15 格，原本 16 × 12
 
 	ALLEGRO_COLOR paper()  { return al_map_rgb(250, 248, 240); }
 	ALLEGRO_COLOR blue()   { return al_map_rgb(175, 200, 230); }
@@ -215,31 +220,55 @@ char Level::map_at(int col, int row) const {
 	return (c == ' ') ? '.' : c;   // 空白跟 . 一樣是空地
 }
 
-void Level::build_map() {
-	DataCenter *DC = DataCenter::get_instance();
+void Level::merge_cells(const std::function<bool(int, int)> &match, const std::function<void(int, int, int, int)> &emit) const {
+	// 貪心法：從左上往右下掃，遇到還沒用過、符合條件的格子，先往右延伸到最寬，
+	// 再一列一列往下延伸，直到下一列這一整段不全符合為止
+	// （12/21 從原本只處理 # 的程式抽出來：#、%、D、L、X、Y 都用同一套，條件用 match 傳進來）
 	const int rows = static_cast<int>(map.size());
-
-	// 1. 方塊：把相鄰的 # 合併成大塊的矩形，碰撞判斷才不用一格一格做
-	//    做法（貪心法）：從左上往右下掃，遇到還沒用過的 #，先往右延伸到最寬，
-	//    再一列一列往下延伸，直到下一列這一整段不全是 # 為止
 	std::vector<std::vector<bool>> used(rows, std::vector<bool>(map_cols, false));
 	for(int r = 0; r < rows; ++r) {
 		for(int c = 0; c < map_cols; ++c) {
-			if(used[r][c] || map_at(c, r) != '#') continue;
+			if(used[r][c] || !match(c, r)) continue;
 			int w = 0;
-			while(c + w < map_cols && !used[r][c + w] && map_at(c + w, r) == '#') ++w;
+			while(c + w < map_cols && !used[r][c + w] && match(c + w, r)) ++w;
 			int h = 1;
 			for(bool ok = true; ok && r + h < rows; ) {
 				for(int k = 0; k < w; ++k)
-					if(used[r + h][c + k] || map_at(c + k, r + h) != '#') { ok = false; break; }
+					if(used[r + h][c + k] || !match(c + k, r + h)) { ok = false; break; }
 				if(ok) ++h;
 			}
 			for(int i = 0; i < h; ++i)
 				for(int k = 0; k < w; ++k) used[r + i][c + k] = true;
-			DC->terrain.push_back(std::make_unique<Block>(
-				c * CELL, r * CELL, (c + w) * CELL, (r + h) * CELL, Block::Style::HIDDEN));
+			emit(c, r, w, h);
 		}
 	}
+}
+
+void Level::build_map() {
+	DataCenter *DC = DataCenter::get_instance();
+	const int rows = static_cast<int>(map.size());
+	auto is = [this](char ch) { return [this, ch](int c, int r) { return map_at(c, r) == ch; }; };   // 「這格是 ch 嗎」
+
+	// 1. 方塊：把相鄰的 # 合併成大塊的矩形，碰撞判斷才不用一格一格做
+	merge_cells(is('#'), [DC](int c, int r, int w, int h) {
+		DC->terrain.push_back(std::make_unique<Block>(c * CELL, r * CELL, (c + w) * CELL, (r + h) * CELL, Block::Style::HIDDEN));
+	});
+	// 1b. 特殊地形（12/21）：跟 # 一樣合併成矩形，只是做出來的類別不同
+	merge_cells(is('%'), [DC](int c, int r, int w, int h) {   // Boss 會劃掉的地板：平常就是方塊
+		auto b = std::make_unique<Block>(c * CELL, r * CELL, (c + w) * CELL, (r + h) * CELL, Block::Style::HIDDEN);
+		b->make_erasable();
+		DC->terrain.push_back(std::move(b));
+	});
+	merge_cells(is('D'), [DC](int c, int r, int w, int h) {
+		DC->terrain.push_back(std::make_unique<DraftWall>(c * CELL, r * CELL, (c + w) * CELL, (r + h) * CELL));
+	});
+	merge_cells(is('L'), [DC](int c, int r, int w, int h) {
+		DC->terrain.push_back(std::make_unique<PaperSlit>(c * CELL, r * CELL, (c + w) * CELL, (r + h) * CELL));
+	});
+	merge_cells(is('X'), [DC](int c, int r, int w, int h) {
+		DC->terrain.push_back(std::make_unique<NoDrawZone>(c * CELL, r * CELL, (c + w) * CELL, (r + h) * CELL));
+	});
+	build_gates();   // Y 和 T 要先分組，另外處理
 
 	// 2. 平台：同一列連續的 = 合成一條，平台上緣 = 那一格的上緣
 	for(int r = 0; r < rows; ++r) {
@@ -271,6 +300,8 @@ void Level::build_map() {
 			const double x = c * CELL, y = r * CELL;   // 這一格的左上角
 			switch(ch) {
 				case '.': case '#': case '=': case '~': case '-': break;
+				case '%': case 'D': case 'L': case 'X': case 'Y': case 'T': break;   // 上面已經做好了
+				case 'C': DC->items.push_back(Item::floating(ItemType::CHARCOAL, x + CELL / 2, y + CELL / 2)); break;
 				case 'S': start_x = x + CELL / 2; start_from_y = y; break;
 				case 'G': goal_x = x + CELL / 2; goal_from_y = y; break;
 				case 'R': stations.push_back({ x + CELL / 2, y }); break;
@@ -291,6 +322,72 @@ void Level::build_map() {
 	}
 }
 
+void Level::build_gates() {
+	DataCenter *DC = DataCenter::get_instance();
+	const int rows = static_cast<int>(map.size());
+	// 1. 把相連的 Y 分成一組一組（洪水填色法：從一格出發，上下左右相連的都塗成同一個編號）
+	//    同一組 = 同一扇門（可能是好幾個矩形組成的 L 形）
+	std::vector<std::vector<int>> group(rows, std::vector<int>(map_cols, -1));
+	int groups = 0;
+	for(int r = 0; r < rows; ++r)
+		for(int c = 0; c < map_cols; ++c) {
+			if(map_at(c, r) != 'Y' || group[r][c] >= 0) continue;
+			std::vector<std::pair<int, int>> todo = { { c, r } };
+			group[r][c] = groups;
+			while(!todo.empty()) {
+				const auto [cc, rr] = todo.back();
+				todo.pop_back();
+				const int dc[] = { 1, -1, 0, 0 }, dr[] = { 0, 0, 1, -1 };
+				for(int k = 0; k < 4; ++k) {
+					const int nc = cc + dc[k], nr = rr + dr[k];
+					if(map_at(nc, nr) == 'Y' && group[nr][nc] < 0) { group[nr][nc] = groups; todo.push_back({ nc, nr }); }
+				}
+			}
+			++groups;
+		}
+	// 2. 每一組各自合併成矩形，做成 Gate（同一組的矩形拿到同一個編號，開關一按一起打開）
+	for(int g = 0; g < groups; ++g)
+		merge_cells([&](int c, int r) { return group[r][c] == g; }, [DC, g](int c, int r, int w, int h) {
+			DC->terrain.push_back(std::make_unique<Gate>(c * CELL, r * CELL, (c + w) * CELL, (r + h) * CELL, g));
+		});
+	// 3. 開關：控制「離它最近的那一扇門」。地圖上不用另外寫「誰開誰」，放近一點就好
+	for(int r = 0; r < rows; ++r)
+		for(int c = 0; c < map_cols; ++c) {
+			if(map_at(c, r) != 'T') continue;
+			int best = -1, bc = c, br = r;
+			long best_d = 0;
+			for(int rr = 0; rr < rows; ++rr)
+				for(int cc = 0; cc < map_cols; ++cc) {
+					if(group[rr][cc] < 0) continue;
+					const long d = static_cast<long>(cc - c) * (cc - c) + static_cast<long>(rr - r) * (rr - r);
+					if(best < 0 || d < best_d) { best = group[rr][cc]; best_d = d; bc = cc; br = rr; }
+				}
+			if(best < 0) std::fprintf(stderr, "[stage%d.txt] switch T at (%d, %d) has no gate Y to open\n", number, c, r);
+			DC->terrain.push_back(std::make_unique<Switch>(c * CELL, r * CELL, (c + 1) * CELL, (r + 1) * CELL, best,
+				bc * CELL + CELL / 2, br * CELL + CELL / 2));
+		}
+}
+
+void Level::erase_floor() {
+	DataCenter *DC = DataCenter::get_instance();
+	floor_erased = true;
+	// 1. 碰撞：拿掉所有 % 做成的方塊（主角站在上面的話就會掉下去 → 跟一般的坑一樣扣 1 血回檢查點）
+	for(auto &t : DC->terrain)
+		if(t->erasable()) t->remove();
+	// 2. 外觀：地圖上的 % 換成 ~（紙破了、看到桌面），draw_map 就會畫成坑。最上面那一格噴碎紙
+	for(int r = 0; r < static_cast<int>(map.size()); ++r)
+		for(int c = 0; c < static_cast<int>(map[r].size()); ++c) {
+			if(map[r][c] != '%') continue;
+			if(map_at(c, r - 1) != '%') Burst::rubble(c * CELL, r * CELL, (c + 1) * CELL, r * CELL + 20);
+			map[r][c] = '~';
+		}
+	Sfx::play(Sfx::Id::FLOOR_TEAR);
+}
+
+void Level::use_station() {
+	if(touching >= 0 && stations[touching].uses > 0) --stations[touching].uses;
+}
+
 void Level::start() {
 	DataCenter *DC = DataCenter::get_instance();
 	const bool has_map = !map.empty();
@@ -298,6 +395,7 @@ void Level::start() {
 	// 0. 世界大小：有字元地圖就照地圖，沒有就是預設的 3200 × 600
 	DC->world_w = has_map ? map_cols * CELL : DEFAULT_WIDTH;
 	DC->world_h = has_map ? map.size() * CELL : DC->window_height;
+	boss_id = -1;
 
 	// 1. 沒有字元地圖時才自動產生地面：從 0 到世界寬度，把每個坑挖掉，剩下的每一段各是一個地面方塊
 	//    先把坑照左邊界排好，再從左往右掃：cursor 是「還沒處理到的地方」
@@ -341,10 +439,17 @@ void Level::start() {
 		else if(s.type == "PLANE")
 			DC->enemies.push_back(std::make_unique<PaperPlane>(a[0]));
 		else if(s.type == "BOSS") {
-			DC->enemies.push_back(std::make_unique<RedPenBoss>(a[0], a[1]));
+			auto boss = std::make_unique<RedPenBoss>(a[0], a[1]);
+			boss_id = boss->get_id();   // 記編號：之後要問牠批改地板的進度
+			DC->enemies.push_back(std::move(boss));
 			boss_fight = true;
 		}
 	}
+	// Boss 房的換裝站只能用一次（12/21）：打到一半換體型是一張王牌，不能一直換
+	if(boss_fight) for(Station &st : stations) st.uses = 1;
+	// 4a. 鏡頭縮放：一般關卡拉遠，看得到前面的地形；Boss 房剛好一個畫面大，維持原本大小
+	//     （要在下面 snap_camera 之前設好：鏡頭的位置是用「看得到多大」算的）
+	DC->zoom = boss_fight ? 1.0 : LEVEL_ZOOM;
 
 	// 4b. 提示：地圖上有數字、關卡檔卻沒寫內容（或反過來），印警告方便找錯
 	for(const HintSpot &h : hint_spots)
@@ -367,6 +472,8 @@ void Level::start() {
 	touching = -1;
 	clock = 0;
 	boss_down = 0;
+	floor_mark = -1;
+	floor_erased = false;
 	if(DC->player) DC->player->place_at(checkpoint_x, checkpoint_y);
 
 	// 鏡頭直接跳到目標位置，不要從上一次的位置慢慢滑過來
@@ -384,16 +491,18 @@ void Level::snap_camera() {
 double Level::camera_target_x() const {
 	DataCenter *DC = DataCenter::get_instance();
 	// 世界比畫面還窄（例如 800 寬的 Boss 房、全螢幕看得比較寬）：把世界放在畫面正中間，兩邊是空白的紙
-	if(DC->world_w <= DC->window_width) return (DC->world_w - DC->window_width) / 2.0;
-	const double max_cam = DC->world_w - DC->window_width;
-	const double want = DC->player->shape->center_x() - DC->window_width / 2.0;
+	if(DC->world_w <= DC->view_w()) return (DC->world_w - DC->view_w()) / 2.0;
+	const double max_cam = DC->world_w - DC->view_w();
+	const double want = DC->player->shape->center_x() - DC->view_w() / 2.0;
 	return std::max(0.0, std::min(want, max_cam));
 }
 
 double Level::camera_target_y() const {
 	DataCenter *DC = DataCenter::get_instance();
-	const double max_cam = std::max(0.0, DC->world_h - DC->window_height);   // 世界只有一個畫面高 → 永遠是 0
-	const double want = DC->player->shape->center_y() - DC->window_height / 2.0;
+	// 世界比看得到的範圍還矮（拉遠之後可能發生）：讓世界的底部對齊畫面底部，上面多出來的是空白的紙
+	if(DC->world_h <= DC->view_h()) return DC->world_h - DC->view_h();
+	const double max_cam = DC->world_h - DC->view_h();
+	const double want = DC->player->shape->center_y() - DC->view_h() / 2.0;
 	return std::max(0.0, std::min(want, max_cam));
 }
 
@@ -409,6 +518,15 @@ void Level::update() {
 		bool any_alive = false;
 		for(auto &e : DC->enemies) any_alive = any_alive || e->is_alive();
 		if(!any_alive) ++boss_down;
+		// 批改地板（12/21）：問 Boss 改到哪了，改完就真的把 % 地板拿掉。
+		// static_cast 是安全的：這個編號是 start() 裡 new RedPenBoss 時記下來的，一定是 RedPenBoss
+		if(!floor_erased) {
+			floor_mark = -1;
+			for(auto &e : DC->enemies)
+				if(e->get_id() == boss_id && e->is_alive())
+					floor_mark = static_cast<const RedPenBoss &>(*e).floor_mark();
+			if(floor_mark >= 1) erase_floor();
+		}
 	}
 
 	// 紅筆批改：主角走近、還沒開始寫的，從這一幀開始寫
@@ -421,6 +539,7 @@ void Level::update() {
 	touching = -1;
 	for(int i = 0; i < static_cast<int>(stations.size()); ++i) {
 		const Station &st = stations[i];
+		if(st.uses == 0) continue;   // 用完了：站上去也不能換
 		const bool x_overlap = p.right() > st.x - STATION_HALF_W && p.left() < st.x + STATION_HALF_W;
 		const bool y_near = p.bottom() <= st.feet + 2 && p.bottom() > st.feet - STATION_REACH;
 		if(x_overlap && y_near) {
@@ -461,9 +580,9 @@ void Level::draw_background() {
 	const bool has_map = !map.empty();
 	// 只畫「目前看得到的範圍」，世界再大也不會變慢
 	const double left   = DC->camera_x;
-	const double right  = DC->camera_x + DC->window_width;
+	const double right  = DC->camera_x + DC->view_w();
 	const double top    = DC->camera_y;
-	const double bottom = DC->camera_y + DC->window_height;
+	const double bottom = DC->camera_y + DC->view_h();
 
 	// 考卷：白紙、沒有橫線，上面印著題目、有紅筆批改
 	if(theme == "exam" || theme == "redexam") {
@@ -498,16 +617,18 @@ void Level::draw_map() {
 	if(map.empty()) { draw_stations(); draw_hints(); return; }
 	// 只處理看得到的格子：左右、上下各多算一格，邊緣才不會漏畫
 	const int c0 = std::max(0, static_cast<int>(DC->camera_x / CELL) - 1);
-	const int c1 = std::min(map_cols, static_cast<int>((DC->camera_x + DC->window_width) / CELL) + 2);
+	const int c1 = std::min(map_cols, static_cast<int>((DC->camera_x + DC->view_w()) / CELL) + 2);
 	const int r0 = std::max(0, static_cast<int>(DC->camera_y / CELL) - 1);
-	const int r1 = std::min(static_cast<int>(map.size()), static_cast<int>((DC->camera_y + DC->window_height) / CELL) + 2);
+	const int r1 = std::min(static_cast<int>(map.size()), static_cast<int>((DC->camera_y + DC->view_h()) / CELL) + 2);
 
+	// # 和 %（Boss 會劃掉的地板）長得一模一樣：被劃掉之前，玩家只看得到紅叉預告
+	auto solid = [this](int c, int r) { const char ch = map_at(c, r); return ch == '#' || ch == '%'; };
 	for(int r = r0; r < r1; ++r) {
 		// 1. 斜線陰影：同一列連續的 # 一次畫完（斜線是全世界對齊的，接起來看不出格子）
 		for(int c = c0; c < c1; ) {
-			if(map_at(c, r) != '#') { ++c; continue; }
+			if(!solid(c, r)) { ++c; continue; }
 			int w = 0;
-			while(c + w < c1 && map_at(c + w, r) == '#') ++w;
+			while(c + w < c1 && solid(c + w, r)) ++w;
 			hatch_rect(c * CELL, r * CELL, (c + w) * CELL, (r + 1) * CELL);
 			c += w;
 		}
@@ -519,15 +640,36 @@ void Level::draw_map() {
 				al_draw_filled_rectangle(x, y, x + CELL, y + CELL, desk());
 				continue;
 			}
-			if(ch != '#') continue;
-			if(map_at(c, r - 1) != '#') al_draw_line(x, y, x + CELL, y, pencil(), 3);
-			if(map_at(c, r + 1) != '#') al_draw_line(x, y + CELL, x + CELL, y + CELL, pencil(), 2);
-			if(map_at(c - 1, r) != '#') al_draw_line(x, y, x, y + CELL, pencil(), 2);
-			if(map_at(c + 1, r) != '#') al_draw_line(x + CELL, y, x + CELL, y + CELL, pencil(), 2);
+			if(!solid(c, r)) continue;
+			if(!solid(c, r - 1)) al_draw_line(x, y, x + CELL, y, pencil(), 3);
+			if(!solid(c, r + 1)) al_draw_line(x, y + CELL, x + CELL, y + CELL, pencil(), 2);
+			if(!solid(c - 1, r)) al_draw_line(x, y, x, y + CELL, pencil(), 2);
+			if(!solid(c + 1, r)) al_draw_line(x + CELL, y, x + CELL, y + CELL, pencil(), 2);
 		}
 	}
+	draw_floor_marks();
 	draw_stations();
 	draw_hints();
+}
+
+void Level::draw_floor_marks() {
+	if(floor_mark <= 0 || floor_erased) return;
+	// 最上面那一層 % 地板，從左到右一格一格打叉：進度 floor_mark 分給每一格，前一格寫完才換下一格
+	std::vector<std::pair<int, int>> cells;
+	for(int c = 0; c < map_cols; ++c)
+		for(int r = 0; r < static_cast<int>(map.size()); ++r)
+			if(map_at(c, r) == '%' && map_at(c, r - 1) != '%') cells.push_back({ c, r });
+	const int n = static_cast<int>(cells.size());
+	// 危險區：要被劃掉的地板上緣一層淡紅色，一閃一閃，越接近改完越紅
+	const float pulse = 0.5f + 0.5f * std::sin(clock * 0.3f);
+	const float a = static_cast<float>(0.15 + 0.25 * floor_mark) * (0.6f + 0.4f * pulse);
+	for(const auto &[c, r] : cells)
+		al_draw_filled_rectangle(c * CELL, r * CELL - 6, (c + 1) * CELL, r * CELL + 18, al_map_rgba_f(0.9f * a, 0.15f * a, 0.15f * a, a));
+	// 紅叉畫在地板表面上（下半截壓在地板線上），玩家站的高度一眼就看得到
+	for(int i = 0; i < n; ++i) {
+		const float t = std::max(0.0f, std::min(1.0f, static_cast<float>(floor_mark * n - i)));
+		if(t > 0) RedPen::cross(cells[i].first * CELL + CELL / 2, cells[i].second * CELL - 8, 17, t);
+	}
 }
 
 void Level::draw_stations() {
@@ -537,6 +679,13 @@ void Level::draw_stations() {
 		const float l = st.x - STATION_HALF_W, r = st.x + STATION_HALF_W;
 		const float b = st.feet, t = st.feet - STATION_H;
 		const bool on = (i == touching);
+		if(st.uses == 0) {
+			// 用完了：灰色的、被擦得只剩一小塊的橡皮擦
+			al_draw_filled_rounded_rectangle(l + 20, t + 10, r - 20, b, 6, 6, al_map_rgb(205, 200, 200));
+			al_draw_rounded_rectangle(l + 20, t + 10, r - 20, b, 6, 6, al_map_rgb(150, 150, 150), 2);
+			Text::draw(FC->courier_new[FontSize::SMALL], al_map_rgb(150, 150, 150), st.x, t - 22, ALLEGRO_ALIGN_CENTRE, "USED");
+			continue;
+		}
 
 		// 1. 站著的時候，底下的紙發出淡淡的粉紅光（三層越來越大、越來越淡的圓角矩形）
 		if(on)
@@ -558,6 +707,9 @@ void Level::draw_stations() {
 		// 4. 擦過的痕跡：右邊幾顆橡皮屑
 		for(int k = 0; k < 4; ++k)
 			al_draw_filled_circle(r + 6 + k * 7, b - 2 - (k % 2) * 3, 2.2f, al_map_rgb(214, 124, 138));
+		// 5. 只能用一次的站（Boss 房）：上面寫 ONCE
+		if(st.uses > 0)
+			Text::draw(FC->courier_new[FontSize::SMALL], al_map_rgb(200, 90, 110), st.x, t - 22, ALLEGRO_ALIGN_CENTRE, "ONCE");
 	}
 }
 
@@ -666,8 +818,8 @@ void Level::build_exam() {
 void Level::draw_exam() {
 	DataCenter *DC = DataCenter::get_instance();
 	FontCenter *FC = FontCenter::get_instance();
-	const double left = DC->camera_x - 400, right = DC->camera_x + DC->window_width;   // 題目往右延伸，左邊多看一點
-	const double top = DC->camera_y - 100, bottom = DC->camera_y + DC->window_height;
+	const double left = DC->camera_x - 400, right = DC->camera_x + DC->view_w();   // 題目往右延伸，左邊多看一點
+	const double top = DC->camera_y - 100, bottom = DC->camera_y + DC->view_h();
 
 	// 卷頭：只在世界的左上角。左上角留給炭粉條和血量，所以從 x = 240 開始
 	if(left < 800 && top < 120) {

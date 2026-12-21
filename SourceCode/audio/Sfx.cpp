@@ -74,6 +74,15 @@ namespace {
 		{ "whistle",       0.35f, 20, 0.0f },
 		{ "ball_kick",     0.40f, 4, 0.08f },
 		{ "bed_boing",     0.30f, 6, 0.05f },
+		// 特殊地形與衝撞（12/21）
+		{ "dash",          0.55f, 20, 0.03f },
+		{ "wall_tink",     0.35f, 8, 0.10f },
+		{ "wall_crack",    0.60f, 4, 0.06f },
+		{ "wall_break",    0.80f, 10, 0.04f },
+		{ "switch_hit",    0.60f, 10, 0.0f },
+		{ "gate_open",     0.60f, 20, 0.0f },
+		{ "no_draw",       0.45f, 10, 0.0f },
+		{ "floor_tear",    0.85f, 30, 0.0f },
 	};
 	constexpr int COUNT = static_cast<int>(Sfx::Id::COUNT);
 	// 編譯時就檢查：表的長度跟 enum 不一樣（多加了一個音效卻忘了加表），直接編譯失敗，不會等到遊戲裡才出錯
@@ -199,7 +208,7 @@ void play(Id id, float pitch, float pan) {
 
 void play_at(Id id, double world_x, float pitch) {
 	DataCenter *DC = DataCenter::get_instance();
-	const double half = DC->window_width / 2.0;
+	const double half = DC->view_w() / 2.0;   // 看得到的世界的一半（鏡頭拉遠時比較寬）
 	// d：離畫面中間多遠，以「半個畫面寬」為單位。0 = 正中間，1 = 剛好在畫面邊緣
 	const double d = (world_x - (DC->camera_x + half)) / half;
 	const double far = std::fabs(d);

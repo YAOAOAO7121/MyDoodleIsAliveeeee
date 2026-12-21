@@ -546,7 +546,8 @@ Game::game_draw() {
 		ALLEGRO_TRANSFORM camera;
 		al_identity_transform(&camera);
 		al_translate_transform(&camera, -DC->camera_x, -DC->camera_y);
-		Render::use(camera);   // 鏡頭平移 × 基礎縮放
+		al_scale_transform(&camera, DC->zoom, DC->zoom);   // 再縮放（12/16）：先平移再縮，縮放的中心才是畫面左上角
+		Render::use(camera);   // 鏡頭平移 × 鏡頭縮放 × 基礎縮放
 
 		level.draw_background();
 		level.draw_map();
@@ -748,6 +749,7 @@ Game::toggle_fullscreen() {
  */
 void
 Game::start_swap(std::shared_ptr<Doodle> target) {
+	level.use_station();   // 只能用一次的換裝站（Boss 房）：真的換了才算用掉，打開選單又關掉不算
 	swap.start(std::move(target));
 	debug_log("<Game> state: change to SWAP\n");
 	state = STATE::SWAP;

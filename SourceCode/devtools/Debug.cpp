@@ -32,8 +32,8 @@ namespace {
 	}
 
 	// 滑鼠在「世界座標」的位置：螢幕座標 + 鏡頭
-	double mouse_wx() { DataCenter *DC = DataCenter::get_instance(); return DC->mouse.x + DC->camera_x; }
-	double mouse_wy() { DataCenter *DC = DataCenter::get_instance(); return DC->mouse.y + DC->camera_y; }
+	double mouse_wx() { return DataCenter::get_instance()->mouse_wx(); }
+	double mouse_wy() { return DataCenter::get_instance()->mouse_wy(); }
 
 	// 依碰撞框的形狀畫出外框（矩形或圓形）
 	void draw_shape(const Shape *s, ALLEGRO_COLOR c) {
@@ -92,7 +92,7 @@ namespace Debug {
 		DataCenter *DC = DataCenter::get_instance();
 		FontCenter *FC = FontCenter::get_instance();
 		const double l = DC->camera_x, t = DC->camera_y;
-		const double r = l + DC->window_width, b = t + DC->window_height;
+		const double r = l + DC->view_w(), b = t + DC->view_h();
 		const double cell = Level::CELL;
 
 		// 1. 格線：每 50 px 一條，跟關卡檔的一格一樣大，對照地圖字元很方便

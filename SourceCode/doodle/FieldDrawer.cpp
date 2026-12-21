@@ -36,13 +36,31 @@ void FieldDrawer::update() {
 	DataCenter *DC = DataCenter::get_instance();
 
 	// 螢幕座標 → 世界座標：鏡頭會左右、上下捲動，所以 x、y 都要加上鏡頭位置
-	const Point pen(DC->mouse.x + DC->camera_x, DC->mouse.y + DC->camera_y);
+	const Point pen(DC->mouse_wx(), DC->mouse_wy());   // 滑鼠在世界中的位置（12/16：鏡頭會縮放，交給 DataCenter 算）
 
 	// 付費方式：從主角的炭粉扣。lambda 把「怎麼付錢」包起來交給 recorder，recorder 不用認識 Player
 	auto pay = [DC](double length) { return DC->player->spend_charcoal(length * COST_PER_PX); };
 
+	// 禁畫區（12/21）：筆伸進去的那幾幀，禁畫區亮紅框，玩家馬上知道「這裡不行」
+	if(recorder.is_drawing())
+		if(Terrain *zone = Terrain::no_draw_at(pen.x, pen.y)) zone->warn();
+
 	if(recorder.update(pen, DC->mouse_state[1], DC->prev_mouse_state[1], pay)) {
 		std::vector<Point> stroke = recorder.take();
+
+		// 禁畫區：這一筆只要有一個點碰到，整筆作廢、炭粉全部退還（不是玩家的錯，是規則不允許）
+		Terrain *zone = nullptr;
+		for(const Point &p : stroke)
+			if((zone = Terrain::no_draw_at(p.x, p.y))) break;
+		if(zone) {
+			double length = StrokeRecorder::START_COST;   // 起筆費也退
+			for(size_t i = 1; i < stroke.size(); ++i) length += Point::dist(stroke[i - 1], stroke[i]);
+			DC->player->refill_charcoal(length * COST_PER_PX);
+			zone->warn();
+			labels.push_back({ "NO DRAWING HERE!", pen.x, pen.y, LABEL_FRAMES });
+			Sfx::play(Sfx::Id::NO_DRAW);
+			return;   // 下面的「辨識、做出物件」都不做（文字飄動留到下一幀再更新，差一幀看不出來）
+		}
 
 		// 辨識這一筆，把結果文字放在筆畫的中心點
 		const StrokeShape shape = ShapeClassifier::classify_stroke(stroke);

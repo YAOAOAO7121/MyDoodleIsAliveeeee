@@ -28,6 +28,15 @@ Item::Item(ItemType type, double cx, double cy)
 	shape = std::make_unique<Rectangle>(x, y, x + SIZE, y + SIZE);
 }
 
+std::unique_ptr<Item> Item::floating(ItemType type, double cx, double cy) {
+	// 先用一般的建構子做出來，再改成「浮空」：不用為了一個旗標再多寫一個建構子
+	auto it = std::make_unique<Item>(type, cx, cy);
+	it->floats = true;
+	it->landed = true;   // 當作已經「停好了」：不受重力，而且會上下浮動
+	it->vy = 0;
+	return it;
+}
+
 std::optional<ItemType> Item::roll_drop(std::mt19937 &rng) {
 	std::uniform_int_distribution<int> d100(0, 99);   // 0 ~ 99，剛好 100 種結果 = 百分比
 	if(d100(rng) >= DROP_CHANCE) return std::nullopt;
@@ -41,6 +50,11 @@ std::optional<ItemType> Item::roll_drop(std::mt19937 &rng) {
 void Item::update() {
 	DataCenter *DC = DataCenter::get_instance();
 	++frame;
+	if(floats) {
+		// 浮空道具：不掉、不消失；被吃掉的話倒數，時間到長回來（「啵」一聲）
+		if(regrow > 0 && --regrow == 0) Sfx::play_at(Sfx::Id::PICK_CHARCOAL, x + SIZE / 2, 1.6f);
+		return;
+	}
 	if(!landed) {
 		vy = std::min(vy + GRAVITY, MAX_FALL);
 		const double prev_bottom = y + SIZE;
@@ -50,6 +64,7 @@ void Item::update() {
 		if(vy > 0) {
 			const double cx = x + SIZE / 2;
 			for(auto &t : DC->terrain) {
+				if(t->is_removed() || !t->is_floor()) continue;   // 禁畫區、開關不是地板
 				if(cx < t->get_left() || cx > t->get_right()) continue;
 				if(prev_bottom <= t->get_top() + 0.5 && y + SIZE >= t->get_top()) {
 					y = t->get_top() - SIZE;
@@ -82,7 +97,7 @@ void Item::apply() {
 			Sfx::play(Sfx::Id::BOMB);
 			// 只擦「畫面上看得到的」敵人：玩家看不到的地方突然少了怪，反而會覺得奇怪
 			const double l = DC->camera_x, t = DC->camera_y;
-			const double r = l + DC->window_width, b = t + DC->window_height;
+			const double r = l + DC->view_w(), b = t + DC->view_h();
 			for(auto &e : DC->enemies) {
 				const double ex = e->shape->center_x(), ey = e->shape->center_y();
 				if(e->is_alive() && ex > l && ex < r && ey > t && ey < b)
@@ -91,12 +106,29 @@ void Item::apply() {
 			break;
 		}
 	}
-	alive = false;
+	if(floats) regrow = REGROW;   // 浮空道具：先消失，過一陣子再長回來
+	else       alive = false;
 }
 
 void Item::draw() {
+	if(floats && regrow > 0) {
+		// 長回來中：一個虛線的圈，越長越大，玩家知道「等一下這裡會再出現」
+		const float k = 1.0f - static_cast<float>(regrow) / REGROW;
+		const float cx = static_cast<float>(x + SIZE / 2), cy = static_cast<float>(y + SIZE / 2);
+		const float r = 4 + 12 * k, a = 0.25f + 0.35f * k;
+		for(int i = 0; i < 8; ++i)
+			al_draw_arc(cx, cy, r, i * 0.785f, 0.4f, al_map_rgba_f(0.3f * a, 0.3f * a, 0.3f * a, a), 2);
+		return;
+	}
 	// 最後 2 秒：每 8 幀閃一次（這 4 幀不畫）
-	if(life < BLINK && (life / 4) % 2 == 0) return;
+	if(!floats && life < BLINK && (life / 4) % 2 == 0) return;
+	if(floats) {
+		// 浮空：上面一條細線吊著（像用膠帶黏在紙上），周圍一圈淡淡的光
+		const float cx = static_cast<float>(x + SIZE / 2);
+		const float bob = static_cast<float>(std::sin(frame * 0.08) * 3);
+		al_draw_line(cx, static_cast<float>(y) - 22 + bob, cx, static_cast<float>(y) - 4 + bob, al_map_rgb(150, 150, 150), 1.5f);
+		al_draw_filled_circle(cx, static_cast<float>(y + SIZE / 2) + bob, 20, al_map_rgba_f(0.12f, 0.12f, 0.1f, 0.12f));
+	}
 	// 落地後上下浮動 3 px，看起來「可以撿」；碰撞框不跟著動，判斷才穩定
 	const float bob = landed ? static_cast<float>(std::sin(frame * 0.08) * 3) : 0.0f;
 	const float cx = static_cast<float>(x + SIZE / 2);

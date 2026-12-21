@@ -52,7 +52,7 @@ void Block::draw() {
 
 	// 地面：只畫「鏡頭看得到的那一段」，地面再長也不會變慢
 	const double vl = std::max(left, DC->camera_x);
-	const double vr = std::min(right, DC->camera_x + DC->window_width);
+	const double vr = std::min(right, DC->camera_x + DC->view_w());
 	if(vl >= vr) return;
 	const double depth = bottom - top;
 

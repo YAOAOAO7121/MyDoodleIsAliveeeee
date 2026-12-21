@@ -1,12 +1,11 @@
-# Stage 6: Red Pen Teacher (16 x 12 = 800 x 600 px，剛好一個畫面，鏡頭不會動)
-# Boss 房：沒有終點旗子，打倒紅筆老師就 ALL CLEAR
-THEME redexam
+# Stage 6: Red Pen Teacher (16 x 12 = 800 x 600 px, fixed camera)
+# Wide-open center arena for 0.2s parry + 2 symmetric row-8 '=' perches (safe even when Boss sinks while stunned)
+# 12/21: '%' = floor the Boss crosses out in phase 2 (becomes a pit). R on the center island can be used ONCE.
+THEME exam
 TITLE Level 6 - BOSS
-
-# 紅筆老師在 x = 120 ~ 680 之間左右移動
 BOSS 120 680
 
-HINT 1 Dodge the red X!|Shoot the circles down
+HINT 1 Ink only scratches its red shield...|Draw a line just as a circle hits it!
 
 MAP
 #..............#
@@ -15,10 +14,10 @@ MAP
 #..............#
 #..............#
 #..............#
-#..............#
-#..===....===..#
 #.......1......#
-#.S............#
-################
-################
+#..............#
+#.===......===.#
+#.S....R.......#
+###%%%####%%%###
+###%%%####%%%###
 END

@@ -429,6 +429,50 @@ def bed_boing():      # 彈簧床：比關卡的彈簧短、軟一點
     return osc(f, 'sine') * env(N(d), 0.002, curve=4)
 
 
+# ───────────── 特殊地形與衝撞（12/21 第 13 步）─────────────
+def dash():           # BALL 衝撞起步：低沉的「轟」往上滑 ＋ 風聲
+    d = 0.45
+    rev = osc(sweep(90, 260, d, 0.6), 'saw') * env(N(d), 0.01, curve=2.5)
+    rev = lp(rev, 1400)
+    wind = sweep_bp(noise(d), 600, 2600, q=2.5) * env(N(d), 0.05, curve=2) * 0.8
+    return rev + wind
+
+def wall_tink():      # 一般子彈打在草稿牆上彈開：小小、硬硬的「叮」
+    d = 0.09
+    return (osc(sweep(2400, 1900, d), 'tri') * 0.6 + hp(noise(d), 4000) * 0.3) * env(N(d), 0.0005, curve=9)
+
+def wall_crack():     # 重擊打裂：鉛筆芯折斷的「喀」＋ 碎碎的紙
+    snap = hp(noise(0.02), 1800) * env(N(.02), 0.0003, curve=6) * 1.4
+    thud = osc(sweep(180, 90, 0.12), 'sine') * env(N(.12), 0.001, curve=6)
+    return at(0.3, (0, mix(snap, thud)), (0.02, crumple(0.2, 50, 900, 6000) * 0.6))
+
+def wall_break():     # 草稿牆整面碎掉：大聲的揉紙 ＋ 低頻的倒塌
+    boom = lp(noise(0.5), 400) * env(N(.5), 0.002, curve=4) * 1.2
+    body = osc(sweep(140, 50, 0.4), 'sine') * env(N(.4), 0.002, curve=4)
+    return at(0.7, (0, mix(boom, body)), (0.0, crumple(0.6, 200, 900, 8000)))
+
+def switch_hit():     # 開關被打勾：紅筆「唰」＋ 叮咚兩個音
+    tick = (bp(noise(0.08), 1500, 5000) + 0.2 * osc(sweep(900, 1500, 0.08), 'saw')) * env(N(.08), 0.005, curve=2)
+    return at(0.55, (0, tick), (0.08, pluck(note('C6'), 0.25, 'sine', 4) * 0.6), (0.2, pluck(note('G6'), 0.35, 'sine', 4) * 0.6))
+
+def gate_open():      # 閘門捲起來：紙板摩擦往上滑 ＋ 最後一聲「答」
+    d = 0.6
+    slide = sweep_bp(noise(d), 400, 1800, q=2) * env(N(d), 0.05, curve=1.2)
+    done = arp(['E5', 'A5'], 0.08, 0.2, 'tri', 5) * 0.5
+    return at(0.85, (0, slide), (0.55, done))
+
+def no_draw():        # 筆畫被禁畫區作廢：兩聲低低的「嗶嗶」
+    b = lambda: pluck(140, 0.09, 'square', 2) * 0.7
+    return at(0.26, (0, b()), (0.13, b()))
+
+def floor_tear():     # Boss 劃掉地板：很長的撕紙聲，越撕越快
+    d = 0.9
+    rip = sweep_bp(noise(d), 700, 3500, q=1.8) * (0.6 + 0.4 * np.abs(np.sin(2 * np.pi * np.linspace(6, 22, N(d)) * T(d))))
+    rip = rip * env(N(d), 0.02, curve=1.3)
+    drop = osc(sweep(120, 40, 0.5), 'sine') * env(N(.5), 0.003, curve=3)
+    return at(1.1, (0, rip), (0.55, drop))
+
+
 # 檔名 → 函式（檔名要跟 audio/Sfx.cpp 裡的表一致）
 SOUNDS = {
     'shoot_normal': shoot_normal, 'shoot_lance': shoot_lance, 'shoot_spread': shoot_spread,
@@ -449,6 +493,8 @@ SOUNDS = {
     'pet_note': pet_note, 'pet_heart': pet_heart, 'pet_bang': pet_bang, 'pet_question': pet_question,
     'door_open': door_open, 'door_close': door_close, 'whistle': whistle,
     'ball_kick': ball_kick, 'bed_boing': bed_boing,
+    'dash': dash, 'wall_tink': wall_tink, 'wall_crack': wall_crack, 'wall_break': wall_break,
+    'switch_hit': switch_hit, 'gate_open': gate_open, 'no_draw': no_draw, 'floor_tear': floor_tear,
 }
 
 def save(path, x, peak=0.85, fade=True):

@@ -23,8 +23,8 @@ namespace {
 	constexpr double BOUNCE_GRAVITY = 0.35;   // 彈跳球的重力
 	constexpr double BOUNCE_KEEP    = 0.75;   // 每彈一次，速度剩幾成
 	constexpr int    BOUNCE_TIMES   = 3;
-	constexpr double HOMING_RANGE   = 400;    // 追蹤：只追這個距離內的敵人
-	constexpr double HOMING_TURN    = 0.08;   // 每幀最多轉幾弧度（轉太快會像磁鐵，不像塗鴉）
+	constexpr double HOMING_RANGE   = 260;    // 追蹤：只追這個距離內的敵人（12/16：400 → 260，離太遠要先瞄一下）
+	constexpr double HOMING_TURN    = 0.055;  // 每幀最多轉幾弧度（12/16：0.08 → 0.055，目標移動快的時候會追丟）
 	constexpr double PI = 3.14159265358979323846;   // 不用 M_PI：-std=c++17 嚴格模式下 MinGW 不一定有定義
 }
 
@@ -66,8 +66,8 @@ void InkBullet::update() {
 	// 射程用完、或飛出「目前看得到的範圍」就標記死亡；真正從清單移除交給 OperationCenter
 	DataCenter *DC = DataCenter::get_instance();
 	if(--life <= 0) alive = false;
-	if(x < DC->camera_x - radius || x > DC->camera_x + DC->window_width + radius ||
-	   y < DC->camera_y - 200 || y > DC->camera_y + DC->window_height + radius)   // 上面多留一點：彈跳球會往上拋
+	if(x < DC->camera_x - radius || x > DC->camera_x + DC->view_w() + radius ||
+	   y < DC->camera_y - 200 || y > DC->camera_y + DC->view_h() + radius)   // 上面多留一點：彈跳球會往上拋
 		alive = false;
 }
 

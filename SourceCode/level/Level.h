@@ -1,6 +1,7 @@
 #ifndef LEVEL_H_INCLUDED
 #define LEVEL_H_INCLUDED
 
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -35,6 +36,7 @@ public:
 	void draw_goal();          // 終點旗子（世界座標）
 	void draw_station_prompt();// 站在換裝站上時，主角頭上的「Press E to redraw」（要畫在主角之後）
 	bool at_station() const { return touching >= 0; }   // 主角現在站在換裝站上嗎
+	void use_station();        // 在換裝站換了身體：只能用一次的站（Boss 房）次數 -1
 	void draw_title();         // 右上角的關卡名稱（螢幕座標）
 	int  get_number() const { return number; }
 	bool is_boss_fight() const { return boss_fight; }   // Boss 房嗎（選背景音樂用）
@@ -57,10 +59,16 @@ private:
 	// 紅筆批改：主角走近時才開始「寫上去」。start = 開始寫的那一幀（關卡時鐘，-1 = 還沒開始）
 	struct RedMark { char type; double x, y, size; std::string note; int start = -1; };
 	// 換裝站：x = 中心，from_y = 從這個高度往下找地面，feet = 找到的地面（start() 時才算得出來）
-	struct Station { double x, from_y, feet = 0; };
+	// uses：還能用幾次（-1 = 無限；Boss 房的站只能用 1 次，12/21）
+	struct Station { double x, from_y, feet = 0; int uses = -1; };
 
 	char map_at(int col, int row) const;   // 地圖上 (col, row) 的字元；超出地圖範圍回傳 '.'
 	void build_map();                      // 把字元地圖變成地形、敵人、起點、終點
+	// 把相鄰、符合條件的格子合併成大矩形，每個矩形呼叫一次 emit(左欄, 上列, 寬幾格, 高幾格)
+	void merge_cells(const std::function<bool(int, int)> &match, const std::function<void(int, int, int, int)> &emit) const;
+	void build_gates();                    // Y 閘門分組、T 開關找最近的那一組（12/21）
+	void erase_floor();                    // Boss 批改完地板：% 地板變成坑（12/21）
+	void draw_floor_marks();               // Boss 批改地板中：在 % 地板上一個一個打紅叉
 	void build_exam();                     // 考卷主題：排好題目和紅筆批改的位置
 	void draw_exam();
 	void draw_hints();
@@ -90,6 +98,9 @@ private:
 	// Boss 房：關卡檔有 BOSS 這一行就是 Boss 房。沒有終點旗子，場上的敵人全部被打倒就過關
 	bool boss_fight = false;
 	int boss_down = 0;                // Boss 倒下後過了幾幀（留一點時間給玩家看到「打贏了」再翻頁）
+	int boss_id = -1;                 // Boss 的敵人編號（找到牠、問牠批改地板的進度）。存編號不存指標：Boss 被打倒刪掉後指標會失效
+	double floor_mark = -1;           // Boss 批改地板的進度（-1 = 還沒開始）
+	bool floor_erased = false;        // % 地板已經被劃掉了
 
 	double start_x = 140;             // 起點：身體中心 x
 	double start_from_y = -1e9;       // 起點：從這個高度往下找地面（-1e9 = 那一直線上最上面的表面）

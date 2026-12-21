@@ -83,6 +83,16 @@ public:
 	// 鏡頭：畫面左邊緣在世界中的 x 座標。螢幕座標 + camera_x = 世界座標
 	double camera_x = 0;
 	double camera_y = 0;   // 畫面上緣在世界中的 y（關卡比一個畫面高時，鏡頭也會上下捲動）
+	// 鏡頭縮放（12/16）：1 = 原本大小，0.8 = 拉遠一點（看得到更多地圖）。只縮世界，分數、血量這些介面不變。
+	// 由 Level::start() 設定：一般關卡 0.8，Boss 房 1.0（Boss 房剛好一個畫面大，拉遠四周會空一圈）
+	double zoom = 1.0;
+	// 鏡頭看得到的「世界」有多大：畫面 800 寬、zoom 0.8 → 看得到 1000 寬的世界。
+	// 凡是「世界座標 + 畫面大小」的地方（鏡頭跟隨、畫面外不畫、子彈飛出畫面……）都要用這兩個，不能用 window_width
+	double view_w() const { return window_width / zoom; }
+	double view_h() const { return window_height / zoom; }
+	// 滑鼠在世界中的位置：先把螢幕座標除以 zoom（縮回世界的比例），再加上鏡頭位置
+	double mouse_wx() const { return mouse.x / zoom + camera_x; }
+	double mouse_wy() const { return mouse.y / zoom + camera_y; }
 	// 這一關的世界有多大（每關不一樣，由 Level::load 設定）
 	double world_w = 3200, world_h = 600;
 	// 全域幀數：每次 game_update 加 1，所有鉛筆抖動共用同一個節奏

@@ -13,6 +13,9 @@
 namespace {
 	constexpr int BOMB_FLASH_FRAMES = 20;   // 炸彈白光持續幾幀（1/3 秒）
 	constexpr int ITEM_SCORE = 50;          // 撿一個道具加幾分
+	constexpr int HEAVY_DAMAGE = 2;         // 子彈傷害到這麼多算「重擊」（COMPLEX）：打得裂草稿牆
+	constexpr int DASH_DAMAGE  = 1;         // BALL 衝撞撞到敵人扣幾血
+	constexpr double DASH_LAUNCH_VX = 7, DASH_LAUNCH_VY = -9;   // 衝撞把敵人撞飛的速度
 }
 
 void OperationCenter::update() {
@@ -32,12 +35,27 @@ void OperationCenter::update() {
 
 void OperationCenter::_update_terrain() {
 	DataCenter *DC = DataCenter::get_instance();
+	Player *p = DC->player.get();
 	for(auto &t : DC->terrain) {
-		if(DC->player) t->on_player(*DC->player);   // 多型：地面、方塊、平台各自決定
-		// 實心地形擋子彈：打到牆就消失，不能隔著牆打敵人
-		if(t->is_solid())
+		if(t->is_removed()) continue;   // 這一幀已經碎掉／打開的，最後才刪，這裡先跳過
+		t->tick();                      // 動畫、冷卻（閘門捲起來、草稿牆抖一下……）
+		if(p) {
+			// BALL 衝撞：要在「被牆擋住」之前先撞，草稿牆才有機會先碎掉，主角不會被推回去
+			// 往衝的方向多探 6 px：剛好貼著牆的那一幀也算撞到
+			if(p->is_dashing()) {
+				const double probe = 6 * p->dash_dir();
+				if(t->overlaps(p->left() + std::min(0.0, probe), p->top(), p->right() + std::max(0.0, probe), p->bottom() - 1))
+					t->on_impact(Terrain::Impact::DASH);
+			}
+			if(!t->is_removed()) t->on_player(*p);   // 多型：地面、方塊、平台各自決定
+		}
+		// 擋子彈的地形：打到就消失，不能隔著牆打敵人。消失之前先告訴地形「被打了」（草稿牆要判斷重擊）
+		if(!t->is_removed() && t->blocks_bullets())
 			for(auto &b : DC->ink_bullets)
-				if(b->is_alive() && !b->handles_terrain() && b->shape->overlap(*t->shape)) b->kill();   // 彈跳球自己處理地形
+				if(b->is_alive() && !b->handles_terrain() && b->shape->overlap(*t->shape)) {   // 彈跳球自己處理地形
+					t->on_impact(b->get_damage() >= HEAVY_DAMAGE ? Terrain::Impact::HEAVY_SHOT : Terrain::Impact::SHOT);
+					b->kill();
+				}
 	}
 }
 
@@ -52,6 +70,14 @@ void OperationCenter::_update_enemies() {
 	// 多型：清單裡存的是 Enemy，但呼叫的是各個子類別自己的 update()
 	for(auto &e : DC->enemies)
 		e->update();
+	// 被彈簧（或 BALL 衝撞）彈飛、還在空中的敵人：撞到開關會按下去（12/21）
+	for(auto &e : DC->enemies) {
+		if(!e->is_alive() || !e->is_airborne()) continue;
+		const Shape &s = *e->shape;
+		for(auto &t : DC->terrain)
+			if(!t->is_removed() && t->overlaps(s.center_x() - 20, s.center_y() - 20, s.center_x() + 20, s.center_y() + 20))
+				t->on_impact(Terrain::Impact::THROWN_ENEMY);
+	}
 }
 
 void OperationCenter::_update_bullet_enemy() {
@@ -61,7 +87,7 @@ void OperationCenter::_update_bullet_enemy() {
 		for(auto &e : DC->enemies) {
 			if(!e->is_alive() || !b->can_hit(e->get_id())) continue;   // 穿透彈不會打同一隻兩次
 			if(b->shape->overlap(*e->shape)) {
-				e->take_damage(b->get_damage());
+				e->hurt_by(b->get_damage(), Enemy::Hit::INK);
 				b->on_hit(e->get_id());          // 一般子彈：打中就消失；長槍：還能再穿過幾隻
 				if(!b->is_alive()) break;
 			}
@@ -72,9 +98,19 @@ void OperationCenter::_update_bullet_enemy() {
 void OperationCenter::_update_player_enemy() {
 	DataCenter *DC = DataCenter::get_instance();
 	if(!DC->player) return;
+	Player &p = *DC->player;
 	for(auto &e : DC->enemies) {
-		if(e->is_alive() && DC->player->shape->overlap(*e->shape))
-			DC->player->take_damage(e->get_contact_damage());
+		if(!e->is_alive() || !p.shape->overlap(*e->shape)) continue;
+		if(p.is_dashing() && !e->is_airborne()) {
+			// BALL 衝撞：撞到的是敵人倒楣。走路的敵人被撞飛（可能直接飛進坑），撞不飛的（紙飛機、Boss）主角自己彈開
+			e->hurt_by(DASH_DAMAGE, Enemy::Hit::DASH);
+			Sfx::play_at(Sfx::Id::BALL_KICK, e->shape->center_x(), 0.8f);
+			if(e->is_alive() && e->can_launch()) e->launch(DASH_LAUNCH_VX * p.dash_dir(), DASH_LAUNCH_VY);
+			else if(e->is_alive())               p.dash_bump();
+			continue;   // 衝撞中撞到不會受傷
+		}
+		if(p.is_dashing()) continue;   // 衝撞中碰到被撞飛、還在空中的敵人：也不受傷
+		p.take_damage(e->get_contact_damage());
 	}
 }
 
@@ -98,9 +134,10 @@ void OperationCenter::_update_items() {
 	if(bomb_flash > 0) --bomb_flash;
 	for(auto &it : DC->items) {
 		it->update();
-		if(it->is_alive() && DC->player && DC->player->shape->overlap(*it->shape)) {
+		if(it->can_pick() && DC->player && DC->player->shape->overlap(*it->shape)) {
+			// 浮空的炭粉罐會一直長回來：不加分，不然站在那邊一直吃就能刷分
+			if(!it->is_floating()) DC->score += ITEM_SCORE;
 			it->apply();
-			DC->score += ITEM_SCORE;
 			if(it->get_type() == ItemType::BOMB) bomb_flash = BOMB_FLASH_FRAMES;
 		}
 	}
@@ -142,6 +179,13 @@ void OperationCenter::_remove_dead() {
 		std::remove_if(items.begin(), items.end(),
 			[](const std::unique_ptr<Item> &it) { return !it->is_alive(); }),
 		items.end());
+
+	// 碎掉的草稿牆、打開的閘門、被劃掉的地板（12/21）
+	auto &terrain = DC->terrain;
+	terrain.erase(
+		std::remove_if(terrain.begin(), terrain.end(),
+			[](const std::unique_ptr<Terrain> &t) { return t->is_removed(); }),
+		terrain.end());
 }
 
 void OperationCenter::clear_level() {
@@ -180,6 +224,6 @@ void OperationCenter::_draw_bomb_flash() {
 	// 越來越淡：剛撿到時最亮，20 幀後消失。預乘 alpha：rgb 也要乘上 a
 	const float a = 0.8f * bomb_flash / BOMB_FLASH_FRAMES;
 	al_draw_filled_rectangle(DC->camera_x, DC->camera_y,
-	                         DC->camera_x + DC->window_width, DC->camera_y + DC->window_height,
+	                         DC->camera_x + DC->view_w(), DC->camera_y + DC->view_h(),
 	                         al_map_rgba_f(a, a, a, a));
 }

@@ -38,6 +38,13 @@ public:
 	const Doodle *get_doodle() const { return doodle.get(); }   // 只借看，不分享所有權
 	int get_hp() const { return hp; }
 	double get_ink() const { return ink; }
+	DoodleType get_type() const { return type; }   // 考卷夾縫要問：你是不是扁扁的 LONG
+
+	// BALL 衝撞（12/21）：全速往同一個方向滾 0.8 秒，就變成衝撞狀態（更快、撞飛敵人、撞碎草稿牆）
+	bool is_dashing() const { return dashing; }
+	int dash_dir() const { return dash_side; }      // 往哪邊衝：1 右、-1 左
+	double dash_charge_ratio() const;               // 蓄力到哪了（0～1，畫面效果、測試用）
+	void dash_bump();                               // 衝撞撞到撞不飛的東西（紙飛機、Boss）：停下來、往上彈一下
 
 	// 給平台、彈簧這類物件用的介面
 	double left() const   { return x; }
@@ -66,6 +73,8 @@ private:
 	void fire(double dir_x, double dir_y);   // 依體型射出不同的子彈（五種攻擊型態）
 	double muzzle_y() const;            // 子彈從哪個高度射出（瞄準和發射都用它，不會一邊改了另一邊忘了）
 	void update_effects();              // 特效粒子、腳印、待機
+	void update_dash(bool grounded);    // BALL 衝撞：蓄力、開始、結束（在決定水平速度之後呼叫）
+	void end_dash();
 	void draw_effects(bool under);      // under = true 畫腳印（在身體下面），false 畫其他（在身體上面）
 	void draw_death();                  // 被橡皮擦擦掉的動畫
 	void draw_body();                   // 畫身體本身（含呼吸、走路、跳躍、後座、受傷、待機的變形）
@@ -89,7 +98,13 @@ private:
 	double vx = 0, vy = 0;              // 速度（px / 幀），vy 往下為正
 	double prev_y = 0;                  // 上一幀的 y：判斷「是從上面掉下來的」要用
 	bool on_ground = false;
+	int coyote = 0;                     // 土狼時間還剩幾幀（離開地面後還能跳）
+	int jump_buffer = 0;                // 跳躍緩衝還剩幾幀（剛按下 W）
+	bool jump_cut_ready = false;        // 這次是自己跳的、還沒放開 W：放開就跳低
 	int drop_timer = 0;                 // 往下穿平台：還剩幾幀有效
+	int dash_charge = 0;                // BALL 衝撞：往同一個方向滾了幾幀
+	int dash_side = 0;                  // 正在往哪邊滾（0 = 沒在滾）
+	bool dashing = false;               // 衝撞中
 	double drop_from = 0;               // 往下穿的是哪個高度的平台（按 S 時的腳底）
 	bool facing_left = false;
 

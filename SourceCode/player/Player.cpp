@@ -23,11 +23,12 @@ namespace {
 	// 五種攻擊型態：每種體型的子彈、每次花多少炭粉、兩次之間隔幾幀（60 幀 = 1 秒）
 	struct ShotStyle { ShotKind kind; double cost; int interval; };
 	const ShotStyle SHOT_STYLES[] = {   // 順序跟 DoodleType 一樣：TALL, LONG, BALL, COMPLEX, NORMAL
-		{ ShotKind::LANCE,  8.0, 20 },   // TALL：穿透長槍，射得慢但一次可以穿好幾隻
-		{ ShotKind::SPREAD, 9.0, 22 },   // LONG：一次三發散射（9 = 三發的總價）
-		{ ShotKind::BOUNCE, 6.0, 16 },   // BALL：會彈跳的炭粉球
-		{ ShotKind::HOMING, 6.0, 16 },   // COMPLEX：會追敵人（傷害 2 來自能力表）
-		{ ShotKind::NORMAL, 5.0, 12 },   // NORMAL：一般連射，1 秒 5 發
+		// 12/16 平衡：「每點炭粉打幾滴血 × 命中有多難」五種差不多（見第 12 步閱讀指南的表）
+		{ ShotKind::LANCE,  6.0, 20 },   // TALL：穿透長槍。打單隻比較虧（每點 0.17），打一排就賺（8 → 6）
+		{ ShotKind::SPREAD, 9.0, 22 },   // LONG：一次三發散射。貼近三發全中最划算（0.33），遠了只中一發（0.11）
+		{ ShotKind::BOUNCE, 5.0, 16 },   // BALL：彈跳球。拋物線不好瞄，便宜一點（6 → 5，每點 0.2）
+		{ ShotKind::HOMING, 12.0, 26 },  // COMPLEX：追蹤彈不用瞄準，所以要貴、要慢（6 → 12、16 → 26 幀，每點 0.17）
+		{ ShotKind::NORMAL, 5.0, 12 },   // NORMAL：一般連射，1 秒 5 發（基準：每點 0.2）
 	};
 	// 每種攻擊的聲音（順序一樣）：長槍「咻～」、散射三連發、彈跳球「啵」、追蹤彈「嗚哇嗚哇」
 	const Sfx::Id SHOT_SOUNDS[] = {
@@ -50,9 +51,19 @@ namespace {
 	constexpr int    REGEN_DELAY    = 45;    // 最後一次射擊後，要停手 0.75 秒才開始回復
 
 	constexpr int    INVINCIBLE_FRAMES = 60;  // 受傷後無敵 1 秒
+
+	// 手感（12/16，參考空洞騎士這類動作平台遊戲的三個小細節）
+	constexpr int    COYOTE_FRAMES      = 6;  // 土狼時間：走出邊緣後 0.1 秒內還能跳（人的反應比畫面慢一點，不然會覺得「我明明有按」）
+	constexpr int    JUMP_BUFFER_FRAMES = 6;  // 跳躍緩衝：落地前 0.1 秒按的跳，落地那一幀幫你跳
+	constexpr double JUMP_CUT_SPEED     = 5;  // 短按跳低：往上飛的時候放開 W，往上的速度最多剩這麼多
 	constexpr int    DROP_FRAMES       = 10;  // 按 S 往下穿平台的有效時間（其實第 1 幀就已經穿過去了，多留幾幀保險）
 	constexpr double HURT_BOUNCE       = 6.0; // 受傷時往上彈一下的速度
 	constexpr double SPAWN_X           = 100;
+
+	// BALL 衝撞（12/21）：在地上往同一個方向全速滾 DASH_CHARGE 幀，就變成衝撞
+	constexpr int    DASH_CHARGE   = 48;     // 0.8 秒
+	constexpr double DASH_MULT     = 1.6;    // 衝撞時速度變幾倍（4.0 → 6.4）
+	constexpr int    DASH_BUMP_INVINCIBLE = 30;   // 撞到撞不飛的東西：給 0.5 秒無敵，才不會反過來被它扣血
 
 	constexpr double LEG_LEN       = 16;     // NORMAL 型的腳長
 	constexpr int    LAND_FRAMES   = 8;      // 落地壓扁持續幾幀
@@ -94,6 +105,7 @@ void Player::change_body(std::shared_ptr<Doodle> d) {
 	// 3. 放回原處；新身體比較寬的話，不能超出世界右邊
 	DataCenter *DC = DataCenter::get_instance();
 	const double half = body_w() / 2;
+	end_dash();
 	place_at(std::max(half, std::min(cx, DC->world_w - half)), feet);
 
 	// 4. 「上一幀的腳底」也要跟著新身體換算。地形靠它判斷主角是從哪一面撞進來的（看上一幀）：
@@ -127,6 +139,8 @@ void Player::respawn() {
 	land_squash = 0;
 	banner = BANNER_FRAMES;
 	dying = recoil = hurt_shake = idle = 0;
+	end_dash();
+	dash_side = 0;
 	fx.clear();
 	sync_hitbox();
 }
@@ -149,9 +163,19 @@ void Player::update() {
 	if(DC->key_state[ALLEGRO_KEY_D]) vx += traits->move_speed;
 	if(vx < 0) facing_left = true;
 	else if(vx > 0) facing_left = false;   // vx == 0 時保持原本的朝向
+	update_dash(on_ground);   // 這時候的 on_ground 還是「上一幀有沒有站在地上」（第 5 步才重設）
 
-	// 2. 跳躍：只有站在地上才能跳，否則按住 W 會在空中一直往上飛
-	if(DC->key_state[ALLEGRO_KEY_W] && on_ground) {
+	// 2. 跳躍：站在地上（或剛走出邊緣的土狼時間內）才能跳，否則按住 W 會在空中一直往上飛
+	//    on_ground 是「上一幀有沒有被地形接住」：OperationCenter 在 Player::update 之後才判斷
+	const bool w_down = DC->key_state[ALLEGRO_KEY_W];
+	if(w_down && !DC->prev_key_state[ALLEGRO_KEY_W]) jump_buffer = JUMP_BUFFER_FRAMES;   // 這一幀剛按下
+	else if(jump_buffer > 0) --jump_buffer;
+	if(on_ground) coyote = COYOTE_FRAMES;
+	else if(coyote > 0) --coyote;
+	// 「按著 W」或「剛剛按過（緩衝還在）」都算想跳；按著不放落地會再跳（原本的行為保留）
+	if((w_down || jump_buffer > 0) && coyote > 0) {
+		coyote = jump_buffer = 0;   // 用掉了：同一次落地不能跳兩次
+		jump_cut_ready = true;      // 這次是玩家自己跳的：放開 W 可以跳低（彈簧彈起來的不行）
 		vy = -traits->jump_speed;
 		Sfx::play(Sfx::Id::JUMP, Sfx::body_pitch(type));   // 高個子跳起來聲音低、圓球聲音高
 		// 起跳：腳下噴一點鉛筆灰
@@ -166,6 +190,13 @@ void Player::update() {
 		drop_from = bottom();
 	}
 	if(drop_timer > 0) --drop_timer;
+	// 2c. 短按跳低：還在往上、而且 W 已經放開 → 把往上的速度砍到 JUMP_CUT_SPEED。
+	//     按住不放的話跟原本一樣跳滿，所以地圖上「跳得過去」的地方都不變
+	if(jump_cut_ready && !w_down && vy < -JUMP_CUT_SPEED) {
+		vy = -JUMP_CUT_SPEED;
+		jump_cut_ready = false;
+	}
+	if(vy >= 0) jump_cut_ready = false;   // 開始往下掉了：這次跳躍結束
 
 	// 3. 重力：速度每幀往下加一點，形成拋物線；設上限避免掉太快穿過地面
 	vy = std::min(vy + GRAVITY, MAX_FALL);
@@ -235,6 +266,9 @@ void Player::update_effects() {
 		--f.life;
 	}
 	fx.erase(std::remove_if(fx.begin(), fx.end(), [](const Fx &f) { return f.life <= 0; }), fx.end());
+	// BALL 蓄力過一半：腳下開始冒小小的灰，越接近衝撞冒得越密（讓玩家知道「再滾一下就要衝了」）
+	if(!dashing && dash_charge > DASH_CHARGE / 2 && frame % (dash_charge > DASH_CHARGE * 3 / 4 ? 4 : 8) == 0)
+		add_fx(FxKind::DUST, center_x() - dash_side * body_w() * 0.4, bottom() - 1, -dash_side * 0.8, -0.4, 16, 3);
 	// 死亡動畫：橡皮擦經過的地方掉屑屑
 	if(dying > 0 && dying < DEATH_FRAMES && dying % 3 == 0) {
 		const double t = static_cast<double>(dying) / DEATH_FRAMES;
@@ -266,7 +300,49 @@ void Player::land_on(double surface) {
 
 void Player::push_out_x(double new_left) {
 	x = new_left;
+	end_dash();   // 衝撞撞到牆：停下來（草稿牆會在這之前先被撞碎，就不會走到這裡）
 	sync_hitbox();
+}
+
+void Player::update_dash(bool grounded) {
+	const int side = (vx > 0) - (vx < 0);   // 這一幀往哪邊滾：1、-1、0
+	// 不是 BALL、停下來、或轉向：蓄力歸零，衝撞結束
+	if(type != DoodleType::BALL || side == 0 || side != dash_side) {
+		end_dash();
+		dash_side = side;
+		return;
+	}
+	if(!dashing) {
+		if(grounded) ++dash_charge;   // 只有在地上滾才算蓄力（跳起來的時間不算，但也不會歸零）
+		if(dash_charge >= DASH_CHARGE) {
+			dashing = true;
+			Sfx::play(Sfx::Id::DASH);
+			for(int i = 0; i < 8; ++i)   // 起步：腳下往後噴一大團灰
+				add_fx(FxKind::DUST, center_x() - side * body_w() * 0.4, bottom() - 2,
+				       -side * (1.5 + i * 0.4), -0.6 - (i % 3) * 0.4, 24, 4 + i % 3);
+		}
+	}
+	// 衝撞中：一直按著同一個方向就一直衝（跳起來也繼續），速度變快
+	if(dashing) vx *= DASH_MULT;
+}
+
+void Player::end_dash() {
+	dashing = false;
+	dash_charge = 0;
+}
+
+double Player::dash_charge_ratio() const {
+	if(dashing) return 1.0;
+	return std::min(1.0, static_cast<double>(dash_charge) / DASH_CHARGE);
+}
+
+void Player::dash_bump() {
+	// 撞到紙飛機、Boss 這種撞不飛的：自己被彈開一點，衝撞結束，短暫無敵（不然下一幀就被它的碰撞傷害扣血）
+	end_dash();
+	vy = -5;
+	on_ground = false;
+	invincible = std::max(invincible, DASH_BUMP_INVINCIBLE);
+	Sfx::play(Sfx::Id::LAND, 1.3f);
 }
 
 void Player::hit_ceiling(double ceiling) {
@@ -279,6 +355,7 @@ void Player::place_at(double cx, double feet_y) {
 	x = cx - body_w() / 2;
 	y = feet_y - total_h();
 	prev_y = y;   // 瞬間移動：沒有「從哪裡過來」，上一幀就當作已經在這裡
+	end_dash();
 	vx = vy = 0;
 	sync_hitbox();
 }
@@ -298,6 +375,8 @@ void Player::return_to(double cx, double feet_y) {
 void Player::bounce(double speed) {
 	vy = -speed;
 	on_ground = false;
+	jump_cut_ready = false;   // 彈簧彈的不是自己跳的：放開 W 也不會變低
+	coyote = 0;               // 不能在彈起來的那一刻又「土狼跳」一次
 }
 
 bool Player::spend_charcoal(double amount) {
@@ -313,6 +392,7 @@ void Player::take_damage(int dmg) {
 		return;
 	hp = std::max(0, hp - dmg);
 	invincible = INVINCIBLE_FRAMES;
+	end_dash();          // 被打到就不衝了
 	vy = -HURT_BOUNCE;   // 往上彈一下，讓玩家「感覺」到被打
 	hurt_shake = HURT_FRAMES;
 	for(int i = 0; i < 6; ++i)   // 被打到：身上噴出幾點炭粉
@@ -344,8 +424,8 @@ void Player::try_shoot() {
 	const double cx = x + body_w() / 2.0;
 	const double cy = muzzle_y();
 	// 滑鼠是「螢幕座標」，主角是「世界座標」：加上鏡頭位置才能放在同一個座標系相減
-	const double dx = (DC->mouse.x + DC->camera_x) - cx;
-	const double dy = (DC->mouse.y + DC->camera_y) - cy;
+	const double dx = DC->mouse_wx() - cx;   // 滑鼠換成世界座標（鏡頭拉遠時要先除以 zoom）
+	const double dy = DC->mouse_wy() - cy;
 	const double len = std::sqrt(dx * dx + dy * dy);
 	if(len < 1) return;   // 游標就在角色正中心，沒有方向可言
 
@@ -416,6 +496,16 @@ void Player::draw_legs() {
 
 void Player::draw() {
 	draw_effects(true);              // 腳印在最下面
+	if(dashing && dying == 0) {
+		// 衝撞：身體後面拖三條速度線（漫畫的畫法），長短交錯、會閃
+		const float back = static_cast<float>(dash_side > 0 ? x : x + body_w());
+		const float dir = static_cast<float>(-dash_side);
+		for(int i = 0; i < 3; ++i) {
+			const float ly = static_cast<float>(y + total_h() * (0.25 + i * 0.25));
+			const float len = 26 + 14 * ((frame / 3 + i) % 3);
+			al_draw_line(back + dir * 6, ly, back + dir * (6 + len), ly, al_map_rgb(70, 70, 70), 2.5f);
+		}
+	}
 	if(dying > 0) {
 		draw_death();
 	} else if(!(invincible > 0 && (invincible / 4) % 2 == 0)) {   // 無敵時閃爍：每 4 幀換一次「畫 / 不畫」
@@ -543,7 +633,7 @@ void Player::draw_death() {
 	al_get_clipping_rectangle(&cx0, &cy0, &cw, &ch);
 	const double bottom_y = y + total_h() + 20;
 	if(bottom_y > line) {
-		Render::clip_world(DC->camera_x, line, DC->window_width, bottom_y - line);
+		Render::clip_world(DC->camera_x, line, DC->view_w(), bottom_y - line);
 		draw_body();
 		al_set_clipping_rectangle(cx0, cy0, cw, ch);   // 還原原本的裁切（存的就是像素，直接放回去）
 	}

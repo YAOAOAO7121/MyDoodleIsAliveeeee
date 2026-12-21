@@ -11,6 +11,7 @@
 #include "../shapes/Circle.h"
 #include "../audio/Sfx.h"
 #include "../audio/Music.h"
+#include "../effect/Burst.h"
 #include <algorithm>
 #include <cmath>
 #include <allegro5/allegro_primitives.h>
@@ -62,6 +63,40 @@ bool RedPenBoss::in_phase2() const {
 	return hp * 2 <= MAX_HP;
 }
 
+double RedPenBoss::floor_mark() const {
+	if(floor_timer < 0) return -1;
+	return std::min(1.0, static_cast<double>(floor_timer) / FLOOR_MARK_FRAMES);
+}
+
+void RedPenBoss::hurt_by(int dmg, Hit src) {
+	// 暈的時候被畫的東西／衝撞打到：會心一擊！傷害加倍、多暈一下（但不會超過一次暈的長度，不能無限暈）
+	if(stun > 0 && src != Hit::INK) {
+		dmg *= 2;
+		stun = std::min(STUN_FRAMES, stun + STUN_BONUS);
+		Burst::text(x + w / 2, y + h + 10, "CRITICAL x2!", 0.85f, 0.2f, 0.1f);
+		Sfx::play_at(Sfx::Id::PERFECT, x + w / 2, 0.8f);
+	}
+	// 暈的時候：護盾不在，全額。平常：墨水彈打 SHIELD_MULT 倍，畫的東西全額
+	const bool shielded = (stun == 0 && src == Hit::INK);
+	if(shielded) {
+		shield_flash = 10;
+		++ink_blocked;
+		Sfx::play_at(Sfx::Id::RING_POP, x + w / 2, 1.7f);   // 高高的「叮」：打在護盾上
+	}
+	// 0.75 滴血沒辦法扣：先存在 carry，滿 1 再扣。不然 1 傷害的子彈打折後（int）= 0，永遠打不動
+	carry += dmg * (shielded ? SHIELD_MULT : 1.0);
+	const int whole = static_cast<int>(carry);
+	carry -= whole;
+	if(whole > 0) take_damage(whole);
+}
+
+void RedPenBoss::start_stun() {
+	stun = STUN_FRAMES;
+	++stuns;
+	carry = 0;
+	Sfx::play_at(Sfx::Id::ENEMY_HIT, x + w / 2, 0.6f);
+}
+
 void RedPenBoss::on_bomb() {
 	take_damage(BOMB_DAMAGE);
 	rings.clear();   // 炸彈順便把飛在空中的圈圈擦掉，玩家撿到才有「救命」的感覺
@@ -75,9 +110,25 @@ void RedPenBoss::update() {
 		enraged = true;
 		Sfx::play(Sfx::Id::BOSS_PHASE2);
 		Music::play(Music::Track::BOSS2);
+		floor_timer = 0;   // 開始批改地板
 	}
-	move();
-	attack();
+	// 批改地板：每 20 幀「唰」一聲（地上的紅叉由 Level 照著 floor_mark() 的進度畫）
+	const bool marking = floor_timer >= 0 && floor_timer < FLOOR_MARK_FRAMES;
+	if(marking) {
+		if(floor_timer % 20 == 0) Sfx::play(Sfx::Id::BOSS_CROSS, 0.9f);
+		if(++floor_timer == FLOOR_MARK_FRAMES) cooldown = std::max(cooldown, 45);   // 批改完頓一下才出招
+	}
+	if(shield_flash > 0) --shield_flash;
+	if(stun > 0) {
+		// 暈：不出招，慢慢往下沉、左右晃（離地面近一點，比較好打）；已經丟出去的叉和圈圈照常
+		--stun;
+		y = HOVER_Y + 60 * std::sin(std::min(1.0, (STUN_FRAMES - stun) / 30.0) * 1.5708) + std::sin(frame * 0.3) * 3;
+		sync_hitbox();
+		if(stun == 0) cooldown = std::max(cooldown, 45);   // 醒來先頓一下再出招，不會一醒就打
+	} else {
+		move();
+		if(!marking) attack();   // 批改地板的時候專心改，不出招（不然太難）
+	}
 	update_crosses();
 	update_rings();
 }
@@ -194,7 +245,8 @@ void RedPenBoss::update_reflected(Ring &r) {
 	r.y += r.vy;
 	++r.age;
 	if(Circle(r.x, r.y, RING_R).overlap(*shape)) {
-		take_damage(REFLECT_DAMAGE);   // 自己丟的圈圈打到自己
+		take_damage(REFLECT_DAMAGE);   // 自己丟的圈圈打到自己：護盾擋不住（這本來就是 Boss 自己的紅筆）
+		if(stun == 0 && is_alive()) start_stun();   // 被自己的圈圈打到：暈！（已經在暈的話不重算時間）
 		r.alive = false;
 	}
 	if(r.age > RING_LIFE) r.alive = false;
@@ -227,8 +279,9 @@ void RedPenBoss::draw() {
 			}
 		}
 	}
-	// 2. 筆
+	// 2. 筆（暈的時候往一邊歪）＋護盾
 	draw_body();
+	draw_shield();
 	// 3. 圈圈彈
 	for(const Ring &r : rings) {
 		if(r.reflected) {
@@ -276,18 +329,47 @@ void RedPenBoss::draw_body() {
 	al_draw_filled_circle(cx + 10, ey + 1, 2.5f, al_map_rgb(30, 30, 30));
 }
 
+void RedPenBoss::draw_shield() {
+	const float cx = static_cast<float>(x + w / 2), cy = static_cast<float>(y + h / 2);
+	if(stun > 0) {
+		// 暈：頭上三顆轉圈的小星星（鉛筆畫的「米」字），沒有護盾
+		for(int k = 0; k < 3; ++k) {
+			const float a = frame * 0.12f + k * 2.094f;
+			const float sx = cx + std::cos(a) * 30, sy = static_cast<float>(y) - 16 + std::sin(a) * 8;
+			const ALLEGRO_COLOR ink = al_map_rgb(60, 60, 60);
+			al_draw_line(sx - 6, sy, sx + 6, sy, ink, 2);
+			al_draw_line(sx, sy - 6, sx, sy + 6, ink, 2);
+			al_draw_line(sx - 4, sy - 4, sx + 4, sy + 4, ink, 1.5f);
+			al_draw_line(sx - 4, sy + 4, sx + 4, sy - 4, ink, 1.5f);
+		}
+		return;
+	}
+	// 護盾：兩圈淡紅色的橢圓（像紅筆隨手圈起來），被墨水彈打到時亮一下
+	const float a = 0.22f + 0.5f * shield_flash / 10.0f;
+	const float rx = static_cast<float>(w / 2 + 26), ry = static_cast<float>(h / 2 + 18);
+	const float wob = std::sin(frame * 0.07f) * 3;
+	al_draw_ellipse(cx, cy, rx + wob, ry, al_map_rgba_f(0.85f * a, 0.15f * a, 0.15f * a, a), 3);
+	al_draw_ellipse(cx + 2, cy - 3, rx - 4 - wob, ry + 5, al_map_rgba_f(0.85f * a * 0.6f, 0.15f * a * 0.6f, 0.15f * a * 0.6f, a * 0.6f), 2);
+}
+
 void RedPenBoss::draw_hp_bar() {
 	// 血條固定在畫面最下方中央。這裡還在「世界座標」裡，所以要加上鏡頭位置，才會一直待在螢幕上同一個地方
 	DataCenter *DC = DataCenter::get_instance();
 	FontCenter *FC = FontCenter::get_instance();
 	const float bw = 420, bh = 16;
-	const float bx = static_cast<float>(DC->camera_x + (DC->window_width - bw) / 2);
-	const float by = static_cast<float>(DC->camera_y + DC->window_height - 34);
+	const float bx = static_cast<float>(DC->camera_x + (DC->view_w() - bw) / 2);
+	const float by = static_cast<float>(DC->camera_y + DC->view_h() - 34);
 	const float k = std::max(0, hp) / static_cast<float>(MAX_HP);
 	al_draw_filled_rectangle(bx, by, bx + bw, by + bh, al_map_rgb(250, 240, 240));
 	al_draw_filled_rectangle(bx, by, bx + bw * k, by + bh, body_color(in_phase2()));
 	Sketch::rect(bx, by, bw, bh);
 	al_draw_line(bx + bw / 2, by, bx + bw / 2, by + bh, al_map_rgb(90, 15, 25), 1.5f);   // 一半的刻度：過了就是第二階段
 	Text::draw(FC->caviar_dreams[FontSize::MEDIUM], al_map_rgb(150, 20, 40), bx + bw / 2, by - 30,
-	             ALLEGRO_ALIGN_CENTRE, "RED PEN TEACHER");
+	             ALLEGRO_ALIGN_CENTRE, stun > 0 ? "RED PEN TEACHER  -  STUNNED!"
+	                                 : (floor_timer >= 0 && floor_timer < FLOOR_MARK_FRAMES) ? "GRADING THE FLOOR - GET OFF!"
+	                                 : "RED PEN TEACHER");
+	// 墨水彈一直打在護盾上、卻還沒讓牠暈過：提示玩家換個打法（暈過一次就不再提示）
+	if(stuns == 0 && ink_blocked >= 10)
+		Text::draw(FC->courier_new[FontSize::SMALL], al_map_rgb(150, 20, 40), bx + bw / 2, by - 56, ALLEGRO_ALIGN_CENTRE,
+		           "The red shield weakens your ink - bounce its circles back with a fresh line!");
 }

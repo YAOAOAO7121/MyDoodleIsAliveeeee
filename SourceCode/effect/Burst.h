@@ -1,6 +1,7 @@
 #ifndef BURST_H_INCLUDED
 #define BURST_H_INCLUDED
 
+#include <string>
 #include <vector>
 #include "../shapes/Point.h"
 
@@ -15,6 +16,10 @@
 namespace Burst {
 	void shatter(const std::vector<Point> &stroke);   // 這一筆碎成好幾段，往外噴、往下掉
 	void perfect(double x, double y);                  // 完美彈反：擴散的圈 + 往上飄的 PERFECT!
+	// 12/21：往上飄的一行字（LONG ONLY!、CHECK!、CRITICAL x2!……），顏色用 0～1 的 r g b
+	void text(double x, double y, const std::string &msg, float r = 0.2f, float g = 0.2f, float b = 0.2f);
+	// 12/21：一塊矩形碎掉（草稿牆、被劃掉的地板）：外框和裡面的斜線一起碎成鉛筆碎片
+	void rubble(double left, double top, double right, double bottom);
 	void update();
 	void draw();      // 世界座標（要在鏡頭變換之下呼叫）
 	void clear();     // 換關、重來時清掉

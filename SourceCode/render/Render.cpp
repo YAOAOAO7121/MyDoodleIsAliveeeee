@@ -55,10 +55,11 @@ namespace Render {
 
 	void clip_world(double left, double top, double width, double height) {
 		DataCenter *DC = DataCenter::get_instance();
-		const int x = static_cast<int>(std::floor((left - DC->camera_x) * s));
-		const int y = static_cast<int>(std::floor((top - DC->camera_y) * s));
-		const int w = std::max(0, static_cast<int>(std::ceil(width * s)));
-		const int h = std::max(0, static_cast<int>(std::ceil(height * s)));
+		const double k = DC->zoom * s;   // 世界 1 px = 螢幕幾個像素：鏡頭縮放 × 基礎縮放
+		const int x = static_cast<int>(std::floor((left - DC->camera_x) * k));
+		const int y = static_cast<int>(std::floor((top - DC->camera_y) * k));
+		const int w = std::max(0, static_cast<int>(std::ceil(width * k)));
+		const int h = std::max(0, static_cast<int>(std::ceil(height * k)));
 		al_set_clipping_rectangle(x, y, w, h);
 	}
 

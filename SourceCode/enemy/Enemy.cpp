@@ -75,6 +75,7 @@ bool Enemy::update_airborne() {
 	if(air_vy > 0) {
 		const double cx = x + w / 2, feet = y + h;
 		for(auto &t : DC->terrain) {
+			if(t->is_removed() || !t->is_floor()) continue;   // 碎掉的牆、禁畫區、開關都接不住
 			if(cx < t->get_left() || cx > t->get_right()) continue;
 			if(prev_feet <= t->get_top() + 0.5 && feet >= t->get_top()) {
 				y = t->get_top() - h;

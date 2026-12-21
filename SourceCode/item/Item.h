@@ -2,6 +2,7 @@
 #define ITEM_H_INCLUDED
 
 #include "../Object.h"
+#include <memory>
 #include <optional>
 #include <random>
 
@@ -22,10 +23,16 @@ public:
 	static constexpr double SIZE = 28;   // 碰撞框邊長
 
 	Item(ItemType type, double cx, double cy);   // (cx, cy)：從哪裡掉出來（通常是敵人的中心）
+	// 浮空道具（12/21，地圖字元 C）：吊在半空、不會掉、不會消失；被吃掉後過 REGROW 幀再長出來。
+	// 用途：放在很寬的坑上面，炭粉不夠一次畫完整座橋 → 畫一段、跳上去吃、在空中接著畫下一段
+	static constexpr int REGROW = 240;   // 4 秒
+	static std::unique_ptr<Item> floating(ItemType type, double cx, double cy);
 	void update();                       // 彈起、落下、停在地形上、計算壽命
 	void draw() override;
 	void apply();                        // 被主角撿到：產生效果並標記死亡
 	bool is_alive() const { return alive; }
+	bool can_pick() const { return alive && regrow == 0; }   // 浮空道具長回來之前撿不到
+	bool is_floating() const { return floats; }
 	ItemType get_type() const { return type; }
 	bool is_landed() const { return landed; }
 
@@ -41,6 +48,8 @@ private:
 	bool alive = true;
 	int life;                            // 還剩幾幀就消失
 	int frame = 0;                       // 浮動動畫用
+	bool floats = false;                 // 浮空道具（C）
+	int regrow = 0;                      // 浮空道具被吃掉後，還要幾幀才長回來（0 = 在這裡可以撿）
 };
 
 #endif

@@ -32,6 +32,12 @@ public:
 	// 跟 score_value() 一樣的道理：OperationCenter 只管「播這隻的倒下聲」，不用 if 判斷是不是 Boss
 	virtual Sfx::Id death_sound() const { return Sfx::Id::ENEMY_DOWN; }
 
+	// 被什麼打到（12/16）：墨水彈、還是玩家畫的東西。一般敵人兩種都一樣直接扣血；
+	// Boss 覆寫它：紅筆護盾只擋得住墨水，擋不住畫的東西（跟 on_bomb() 同一招：呼叫的人不用知道是不是 Boss）
+	// DASH（12/21）：BALL 衝撞直接撞上去，跟畫的東西一樣算「實打實的撞擊」
+	enum class Hit { INK, DRAWN, DASH };
+	virtual void hurt_by(int dmg, Hit src) { (void)src; take_damage(dmg); }
+
 	// ── 被彈簧彈飛（12/15）──────────────────────────
 	// 會走路的敵人（塗鴉蟲、橡皮擦怪）踩到畫的彈簧會被彈到空中，受重力落下，可能直接掉進坑。
 	// 會飛的（紙飛機）和 Boss 不會被彈：預設 false，走路的敵人覆寫成 true
