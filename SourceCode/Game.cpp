@@ -940,7 +940,7 @@ Game::draw_about() {
 		"Left click : draw a platform, wall, ball or spring",
 		"E : change body at an eraser station",
 		"Clear a stage to unlock a new paint color",
-		"Beat the Red Pen Teacher in stage 6!",
+		"Beat the Red Pen in stage 6!",
 		"ESC : pause        F11 : fullscreen",
 	};
 	float y = 140;

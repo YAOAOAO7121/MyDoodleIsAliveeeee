@@ -326,7 +326,7 @@ void RedPenBoss::draw_body() {
 	Sketch::line(cx + hw, barrel_bottom, cx, tip);
 	Sketch::rect(cx - hw, top, w, barrel_bottom - top);
 
-	// 老師的臉：圓眼鏡 + 眉毛（第二階段眉毛往下壓，看起來更生氣）
+	// 紅筆的臉：圓眼鏡 + 眉毛（第二階段眉毛往下壓，看起來更生氣）
 	const float ey = top + 70;
 	al_draw_circle(cx - 10, ey, 8, al_map_rgb(30, 30, 30), 2.5f);
 	al_draw_circle(cx + 10, ey, 8, al_map_rgb(30, 30, 30), 2.5f);
@@ -374,9 +374,9 @@ void RedPenBoss::draw_hp_bar() {
 	Sketch::rect(bx, by, bw, bh);
 	al_draw_line(bx + bw / 2, by, bx + bw / 2, by + bh, al_map_rgb(90, 15, 25), 1.5f);   // 一半的刻度：過了就是第二階段
 	Text::draw(FC->caviar_dreams[FontSize::MEDIUM], al_map_rgb(150, 20, 40), bx + bw / 2, by - 30,
-	             ALLEGRO_ALIGN_CENTRE, stun > 0 ? "RED PEN TEACHER  -  STUNNED!"
+	             ALLEGRO_ALIGN_CENTRE, stun > 0 ? "RED PEN  -  STUNNED!"
 	                                 : (floor_timer >= 0 && floor_timer < FLOOR_MARK_FRAMES) ? "GRADING THE FLOOR - GET OFF!"
-	                                 : "RED PEN TEACHER");
+	                                 : "RED PEN");
 	// 墨水彈一直打在護盾上、卻還沒讓牠暈過：提示玩家換個打法（暈過一次就不再提示）
 	if(stuns == 0 && ink_blocked >= 10)
 		Text::draw(FC->courier_new[FontSize::SMALL], al_map_rgb(150, 20, 40), bx + bw / 2, by - 56, ALLEGRO_ALIGN_CENTRE,

@@ -1,12 +1,127 @@
-# Introduction to Programming II Final Project Template
-> Class Hwann-Tzong Chen
+# 我的塗鴉活啦（My Doodle Is Aliveeee）
 
-[![build-windows](https://github.com/lightbulb12294/CSI2P2-Final-Project-Template/actions/workflows/build-windows.yml/badge.svg)](https://github.com/lightbulb12294/CSI2P2-Final-Project-Template/actions/workflows/build-windows.yml)
-[![build-linux](https://github.com/lightbulb12294/CSI2P2-Final-Project-Template/actions/workflows/build-linux.yml/badge.svg)](https://github.com/lightbulb12294/CSI2P2-Final-Project-Template/actions/workflows/build-linux.yml)
-[![build-macOS](https://github.com/lightbulb12294/CSI2P2-Final-Project-Template/actions/workflows/build-macOS.yml/badge.svg)](https://github.com/lightbulb12294/CSI2P2-Final-Project-Template/actions/workflows/build-macOS.yml)
-## Resource
+計算機程式設計二（陳煥宗老師）期末專案　|　113590031 林士恩
 
-- Allegro download: [https ://github.com/liballeg/allegro5/releases](https://github.com/liballeg/allegro5/releases)
-- Allegro install(Mac OS): [https://hackmd.io/@Jiza/BkZ5a5yL2](https://hackmd.io/@Jiza/BkZ5a5yL2)
-- Allegro documentation: [https://liballeg.org/a5docs/trunk/](https://liballeg.org/a5docs/trunk/)
-- GIF convert: [https://ezgif.com/video-to-gif](https://ezgif.com/video-to-gif)
+親手畫一隻角色，遊戲會辨識你畫的形狀，讓它「活過來」：長出對應的動作和能力。
+接著操控它在筆記本和考卷裡闖過五關橫向捲軸關卡，用炭粉射擊敵人、隨手畫出平台、牆、球和彈簧解開地形，最後打倒紅筆。
+
+C++17、Allegro 5、OOP 架構（以課程範本為基礎）。
+
+---
+
+## 怎麼執行
+
+### 直接玩（Windows）
+1. **先把 zip 整個解壓縮**（不要在檔案總管裡直接點開 zip 裡的 exe，會找不到音樂和圖片）。
+2. 雙擊最外層的 **`開始遊戲.bat`**（或打開 `SourceCode` 資料夾，雙擊 `game.exe`）。
+   - 需要的 dll 都已經放在同一個資料夾，不用另外安裝。
+   - 如果跳出「Windows 已保護您的電腦」：按「其他資訊」→「仍要執行」（exe 沒有數位簽章）。
+
+### 自己編譯
+makefile 是課程範本的，會到 `SourceCode` 的上一層找 `allegro` 和 `MinGW` 資料夾：
+1. 把這個 `SourceCode` 放進課程範本裡（取代原本的 `SourceCode`，跟 `allegro`、`MinGW` 在同一層）。
+2. 用 VS Code 打開 `SourceCode`，在終端機執行 `make`。
+3. 執行 `game.exe`（要在 `SourceCode` 資料夾裡執行，素材用的是相對路徑）。
+
+Mac／Linux：裝好 Allegro 5 之後一樣 `make`（makefile 裡有 pkg-config 的設定）。
+
+---
+
+## 操作
+
+| 按鍵 | 功能 |
+|---|---|
+| A / D | 左右移動 |
+| W | 跳（短按跳低、長按跳高） |
+| S | 往下穿過平台 |
+| 滑鼠右鍵 | 朝游標方向射出炭粉彈 |
+| 滑鼠左鍵（按住拖曳） | 在關卡裡畫東西（見下面「畫什麼變什麼」） |
+| E | 站在換裝站（粉紅色橡皮擦）上：換身體／重畫一隻 |
+| Esc | 暫停（繼續、調整音樂／音效音量、回主選單） |
+| F11 | 全螢幕 |
+
+**畫角色的畫面**：滑鼠左鍵畫、Enter 確定、R 清掉重畫、B 從塗鴉的家挑以前畫過的角色、1～6 換顏色（過關會解鎖新顏料）。
+
+**塗鴉的家**：點一下讓住戶跳、拖曳丟出去、右鍵叫牠過來、Tab 進入裝飾模式（畫家具）。
+
+---
+
+## 玩法
+
+### 1. 你畫的形狀決定你是誰
+| 體型 | 怎麼畫 | 血量 | 攻擊 | 特長 |
+|---|---|---|---|---|
+| TALL 高瘦 | 高 ≥ 寬 × 1.5 | 4 | 穿透長槍 | 跑最快、跳最高（6 格） |
+| LONG 長條 | 寬 ≥ 高 × 1.5 | 6 | 三發散射 | 唯一能鑽過「考卷夾縫」 |
+| BALL 球 | 接近正方形、有一筆夠大的封閉圈 | 7 | 會彈跳的球 | 全速滾 0.8 秒 → **衝撞**：撞飛敵人、撞碎草稿牆 |
+| COMPLEX 複雜 | 筆畫數 ≥ 5 | 4 | 追蹤彈、傷害 2 倍 | 唯一打得破「草稿牆」的子彈 |
+| NORMAL 普通 | 以上皆非 | 5 | 一般子彈 | 能力平均，長出火柴腳 |
+
+關卡裡的**換裝站**可以換成之前畫過的角色，或重畫一隻。有些路一定要換對體型才過得去。
+
+### 2. 畫什麼變什麼（在關卡裡按住左鍵畫）
+| 畫法 | 變成 | 用途 |
+|---|---|---|
+| 橫線 | 平台 | 搭橋過坑、墊腳 |
+| 直線 | 牆 | 擋住敵人、擋紙飛機俯衝（牠會暈） |
+| 圓圈 | 球 | 往外滾去砸敵人；越大越重（大圈 = 保齡球，會穿過敵人、撞碎草稿牆） |
+| 鋸齒（Z 字） | 彈簧 | 彈到很高；敵人踩到會被彈飛 |
+
+- 畫畫和射擊都消耗**炭粉**（左上角的條），停手一下會慢慢回來。場上最多同時 5 個畫的東西。
+- **完美彈反**：攻擊打過來的前一瞬間（0.2 秒內）剛好畫出平台或牆，攻擊會被彈回去（畫面會慢動作）。
+
+### 3. 關卡（字元地圖：`assets/level/stage1～6.txt`）
+1. Notebook Valley　2. Exam Workshop　3. Eraser Fortress　4. Red Pen Vertical　5. Final Exam Citadel　6. BOSS：紅筆
+
+關卡裡的特殊地形：
+| 地形 | 怎麼過 |
+|---|---|
+| 浮空炭粉罐 | 吃了補炭粉，4 秒後再長出來：畫一段橋 → 吃 → 接著畫 |
+| 禁畫區（亮亮的立可白） | 裡面不能畫東西，要在外面畫彈簧跳過去、或從外面丟球進去 |
+| 草稿牆（塗得很黑的一團） | 只有重擊打得破：COMPLEX 的子彈、畫的保齡球、BALL 衝撞 |
+| 考卷夾縫（一疊考卷） | 只有扁扁的 LONG 能鑽過去 |
+| 開關「( )」＋ 閘門 | 子彈打不開：用畫的球、BALL 衝撞、或把敵人彈過去撞 |
+
+### 4. 敵人與 Boss
+- **塗鴉蟲**：來回巡邏。**橡皮擦怪**：會擦掉你畫的東西。**紙飛機**：在空中盤旋，會俯衝。
+- **紅筆**（第 6 關）：會在地上打叉、丟紅色圈圈。身上有紅筆護盾，墨水彈只打得到 0.75 倍。
+  - 用剛畫好的線把圈圈**彈回去**打中牠 → 牠會暈 3 秒，暈的時候護盾消失；這時用畫的球砸牠傷害加倍。
+  - 半血後牠會「批改地板」：把一部分地板劃掉變成坑。
+- 道具（打倒敵人會掉）：炭粉罐（補炭粉）、立可白（補血）、橡皮擦炸彈（清掉畫面上的小怪）。
+
+### 5. 塗鴉的家
+畫過的角色會住在這裡（最多 6 隻），會自己走動、打招呼、踢球、一起睡覺。可以畫家具：橫線 = 架子、圓 = 球、鋸齒 = 床、直線 = 梯子，其他形狀 = 壁畫。
+
+---
+
+## 測試用按鍵（Demo／批改用）
+- **F9**：直接過這一關（跳到下一關）。
+- **F1**：開關除錯模式。開著的時候：G 無敵、I 無限炭粉、H 補血、U 解鎖全部關卡與顏料、1～6 跳到第幾關、Z／X／C 生出敵人、V／B／N 生出道具，並顯示碰撞框。
+
+---
+
+## 程式架構
+
+```
+Game                 狀態機：主選單、畫角色、關卡、暫停、換裝、結算、塗鴉的家……
+data/                DataCenter（所有物件的清單）、OperationCenter（每幀更新、碰撞、統一移除）、字型與素材
+doodle/              畫角色（DoodleCanvas、StrokeRecorder）、形狀辨識（ShapeClassifier）、關卡裡畫東西（FieldDrawer）
+player/              主角：移動、跳躍手感、五種攻擊、BALL 衝撞
+enemy/               Enemy 抽象類別 → ScribbleBug、EraserMonster、PaperPlane、RedPenBoss
+drawn/               DrawnObject → DrawnPlatform、DrawnWall、DrawnBall、DrawnSpring
+terrain/             Terrain → Block、Ledge、特殊地形（禁畫區、草稿牆、夾縫、閘門、開關）
+level/               讀字元地圖、鏡頭、換裝站、檢查點
+projectile/ item/    墨水彈、道具
+wardrobe/ home/      換裝站選單、塗鴉的家
+effect/ audio/ render/  特效（碎片、濺墨、打擊感）、音效與音樂、全螢幕縮放與清楚的字
+```
+
+**多型**是整個架構的核心：OperationCenter 只用同一個 `Enemy` 清單、`Terrain` 清單、`DrawnObject` 清單依序呼叫 `update()`、`draw()`、`on_player()`、`on_impact()`，每種敵人／地形／畫出來的東西各自決定自己怎麼反應。
+
+---
+
+## 素材
+- 字型：Krayola Sketch（標題；Jadatype 試用版，僅限個人非營利使用）、Pencilant Script（內文；SIL Open Font License）、Courier New Bold（備用）。授權說明在 `assets/font/`。
+- 敵人圖片：作者手繪。
+- 音效：用程式合成（專案根目錄的 `tools/make_sfx.py`，不在這個 zip 裡）。
+- 存檔：`doodlebook.txt`（畫過的角色、解鎖進度）、`room.txt`（塗鴉的家的家具），第一次執行時會自動建立。

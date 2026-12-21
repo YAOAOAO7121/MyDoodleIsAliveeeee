@@ -99,7 +99,7 @@ namespace {
 		{ "BUG",    3 },   // 出生x 巡邏左界 巡邏右界
 		{ "ERASER", 3 },   // 出生x 巡邏左界 巡邏右界
 		{ "PLANE",  1 },   // 活動中心x
-		{ "BOSS",   2 },   // 紅筆老師左右移動的範圍：左x 右x
+		{ "BOSS",   2 },   // 紅筆左右移動的範圍：左x 右x
 	};
 	const std::map<std::string, size_t> TERRAIN_ARGS = {
 		{ "PIT",    2 },   // 左x 右x（這段沒有地面）

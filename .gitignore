@@ -23,3 +23,6 @@ SourceCode/assets/sound/Mischief Loop (1).wav
 .vscode/
 # 交作業用的壓縮檔（太大，不放 GitHub）
 *.zip
+
+# 原始的 wav 音樂（遊戲改用 ogg，12/21；原檔留在這裡備用，不放 GitHub）
+music_wav_original/
